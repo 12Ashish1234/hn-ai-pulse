@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+
+class PulseCache:
+    """Two-tier (in-memory + SQLite) TTL cache + persistence for bookmarks, read state, and briefing history."""
+
+    def __init__(self, db_path: Path, ttl_seconds: int = 900) -> None:
+        self.db_path = db_path
+        self.ttl_seconds = ttl_seconds
+        self._memory: dict[str, tuple[float, Any]] = {}
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_db(self) -> None:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cache_entries (
+                    key TEXT PRIMARY KEY,
+                    value_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS bookmarks (
+                    story_id INTEGER PRIMARY KEY,
+                    story_json TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS read_items (
+                    story_id INTEGER PRIMARY KEY,
+                    read_at REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS briefings_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date_str TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                )
+                """
+            )
+            conn.commit()
+
+    def get(self, key: str, ttl_override: int | None = None) -> tuple[Any | None, float | None]:
+        """Return (cached_value, updated_at) if fresh, else (None, None)."""
+        val, updated_at, is_stale = self.get_with_stale(key, ttl_override=ttl_override)
+        if val is not None and not is_stale:
+            return val, updated_at
+        return None, None
+
+    def get_with_stale(
+        self, key: str, ttl_override: int | None = None, max_stale_seconds: int = 86400
+    ) -> tuple[Any | None, float | None, bool]:
+        """Return (value, updated_at, is_stale). Allows serving stale data up to max_stale_seconds."""
+        ttl = self.ttl_seconds if ttl_override is None else ttl_override
+        now = time.time()
+
+        mem = self._memory.get(key)
+        if mem is not None:
+            updated_at, value = mem
+            age = now - updated_at
+            if age < max_stale_seconds:
+                return value, updated_at, age >= ttl
+            self._memory.pop(key, None)
+
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT value_json, updated_at FROM cache_entries WHERE key = ?",
+                (key,),
+            ).fetchone()
+
+        if row is None:
+            return None, None, False
+
+        updated_at = float(row["updated_at"])
+        age = now - updated_at
+        if age >= max_stale_seconds:
+            return None, None, False
+
+        value = json.loads(row["value_json"])
+        self._memory[key] = (updated_at, value)
+        return value, updated_at, age >= ttl
+
+    def set(self, key: str, value: Any) -> float:
+        """Store value in both memory and SQLite, returning the timestamp."""
+        now = time.time()
+        self._memory[key] = (now, value)
+        payload = json.dumps(value)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO cache_entries (key, value_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value_json = excluded.value_json,
+                    updated_at = excluded.updated_at
+                """,
+                (key, payload, now),
+            )
+            conn.commit()
+        return now
+
+    def delete(self, key: str) -> None:
+        self._memory.pop(key, None)
+        with self._connect() as conn:
+            conn.execute("DELETE FROM cache_entries WHERE key = ?", (key,))
+            conn.commit()
+
+    # --- Bookmarks ---
+    def list_bookmarks(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT story_json, created_at FROM bookmarks ORDER BY created_at DESC"
+            ).fetchall()
+        results = []
+        for row in rows:
+            story = json.loads(row["story_json"])
+            story["bookmarked_at"] = float(row["created_at"])
+            results.append(story)
+        return results
+
+    def list_bookmark_ids(self) -> set[int]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT story_id FROM bookmarks").fetchall()
+        return {int(r["story_id"]) for r in rows}
+
+    def add_bookmark(self, story: dict[str, Any]) -> None:
+        story_id = int(story["id"])
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO bookmarks (story_id, story_json, created_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(story_id) DO UPDATE SET
+                    story_json = excluded.story_json
+                """,
+                (story_id, json.dumps(story), now),
+            )
+            conn.commit()
+
+    def remove_bookmark(self, story_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM bookmarks WHERE story_id = ?", (story_id,))
+            conn.commit()
+
+    # --- Read State ---
+    def mark_read(self, story_id: int) -> None:
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO read_items (story_id, read_at)
+                VALUES (?, ?)
+                ON CONFLICT(story_id) DO UPDATE SET read_at = excluded.read_at
+                """,
+                (story_id, now),
+            )
+            conn.commit()
+
+    def list_read_ids(self) -> set[int]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT story_id FROM read_items").fetchall()
+        return {int(r["story_id"]) for r in rows}
+
+    # --- Briefing History ---
+    def save_briefing_history(self, date_str: str, model: str, payload: dict[str, Any]) -> int:
+        now = time.time()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO briefings_history (date_str, model, payload_json, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (date_str, model, json.dumps(payload), now),
+            )
+            conn.commit()
+            return int(cur.lastrowid or 0)
+
+    def list_briefing_history(self, limit: int = 15) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, date_str, model, payload_json, created_at
+                FROM briefings_history
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "date_str": r["date_str"],
+                "model": r["model"],
+                "created_at": float(r["created_at"]),
+                **json.loads(r["payload_json"]),
+            }
+            for r in rows
+        ]
