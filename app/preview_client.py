@@ -3,6 +3,7 @@ import html
 import ipaddress
 import re
 import socket
+from contextlib import nullcontext
 from typing import Any
 from urllib.parse import urlparse
 
@@ -66,7 +67,10 @@ def _is_safe_public_url(url: str) -> bool:
         return False
 
 
-async def fetch_url_snippet(url: str) -> tuple[str, str]:
+async def fetch_url_snippet(
+    url: str,
+    http_client: httpx.AsyncClient | None = None,
+) -> tuple[str, str]:
     """Best-effort fetch of an article URL to extract meta description and text excerpt."""
     if not url or url.startswith("https://news.ycombinator.com/item"):
         return "", ""
@@ -80,9 +84,14 @@ async def fetch_url_snippet(url: str) -> tuple[str, str]:
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml",
     }
+    client_cm = (
+        nullcontext(http_client)
+        if http_client is not None
+        else httpx.AsyncClient(timeout=timeout, follow_redirects=True)
+    )
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            resp = await client.get(url, headers=headers)
+        async with client_cm as client:
+            resp = await client.get(url, headers=headers, timeout=timeout, follow_redirects=True)
             if resp.status_code >= 400:
                 return "", ""
             content_type = resp.headers.get("content-type", "")
@@ -97,13 +106,14 @@ async def build_story_preview(
     story: dict[str, Any],
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
+    http_client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Generate a brief 2-3 sentence description of a story for quick decision-making."""
     title = story.get("title") or "Untitled"
     url = story.get("url") or ""
     hn_text = strip_html(story.get("text") or "")
 
-    meta_desc, body_excerpt = await fetch_url_snippet(url)
+    meta_desc, body_excerpt = await fetch_url_snippet(url, http_client=http_client)
 
     context_parts = []
     if hn_text:
@@ -115,7 +125,7 @@ async def build_story_preview(
 
     context_blob = "\n\n".join(context_parts).strip()
 
-    status = await check_ollama_status(base_url=base_url, model=model)
+    status = await check_ollama_status(base_url=base_url, model=model, http_client=http_client)
     if status.get("available") and status.get("model_installed"):
         system = (
             "You are a concise technical editor. Write a 2 to 3 sentence plain-text brief "
@@ -126,7 +136,7 @@ async def build_story_preview(
         prompt = f"Title: {title}\nDomain: {story.get('domain', '')}\n\n{context_blob or 'No article body could be fetched; summarize based on the title and domain.'}"
         try:
             brief = await generate_with_ollama(
-                prompt=prompt, system=system, base_url=base_url, model=model
+                prompt=prompt, system=system, base_url=base_url, model=model, http_client=http_client
             )
             if brief:
                 return {

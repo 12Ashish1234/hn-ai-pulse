@@ -1,3 +1,13 @@
+import { applyTheme } from "./theme.js";
+import { showToast } from "./toast.js";
+import {
+  escapeHtml,
+  formatInlineMarkdown,
+  renderBulletSummary,
+  sanitizeHnHtml,
+  timeAgo,
+} from "./utils.js";
+
 const CATEGORIES = [
   "AI & LLMs",
   "Agents & Tooling",
@@ -72,96 +82,10 @@ const els = {
   chatSendBtn: document.getElementById("chatSendBtn"),
 };
 
-const LIGHT_THEMES = new Set(["light", "solarized-light"]);
-
-function applyTheme(themeId) {
-  let theme = themeId || "obsidian";
-  if (theme === "dark") theme = "obsidian";
-  document.documentElement.setAttribute("data-theme", theme);
-  document.documentElement.classList.toggle("dark", !LIGHT_THEMES.has(theme));
-  localStorage.setItem("hn-pulse-theme", theme);
-  if (els.themeSelect) {
-    els.themeSelect.value = theme;
-  }
-}
-
-function timeAgo(unixSeconds) {
-  if (!unixSeconds) return "just now";
-  const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSeconds);
-  if (diff < 60) return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
-function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = str ?? "";
-  return div.innerHTML;
-}
-
-function sanitizeHnHtml(rawHtml) {
-  if (!rawHtml) return "";
-  const template = document.createElement("template");
-  template.innerHTML = rawHtml;
-  const allowedTags = new Set(["P", "A", "I", "B", "EM", "STRONG", "CODE", "PRE", "BR"]);
-
-  function clean(node) {
-    for (const child of Array.from(node.childNodes)) {
-      if (child.nodeType === Node.ELEMENT_NODE) {
-        if (!allowedTags.has(child.tagName)) {
-          const textNode = document.createTextNode(child.textContent || "");
-          node.replaceChild(textNode, child);
-        } else {
-          if (child.tagName === "A") {
-            const href = child.getAttribute("href") || "";
-            if (!href.startsWith("http://") && !href.startsWith("https://")) {
-              child.removeAttribute("href");
-            } else {
-              child.setAttribute("target", "_blank");
-              child.setAttribute("rel", "noopener noreferrer");
-            }
-          }
-          for (const attr of Array.from(child.attributes)) {
-            if (!(child.tagName === "A" && ["href", "target", "rel"].includes(attr.name))) {
-              child.removeAttribute(attr.name);
-            }
-          }
-          clean(child);
-        }
-      }
-    }
-  }
-  clean(template.content);
-  return template.innerHTML;
-}
-
-function formatInlineMarkdown(str) {
-  let safe = escapeHtml(str ?? "");
-  safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-slate-900 dark:text-white">$1</strong>');
-  safe = safe.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-xs">$1</code>');
-  return safe;
-}
-
-function renderBulletSummary(text) {
-  const lines = (text || "")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (!lines.length) return "<p>No summary generated.</p>";
-
-  return `<ul class="space-y-2.5">${lines
-    .map((line) => {
-      const cleaned = line.replace(/^[-•*]\s*/, "");
-      return `<li class="flex items-start gap-2.5"><span class="text-pulseOrange mt-1 text-xs shrink-0">▸</span><span class="leading-relaxed">${formatInlineMarkdown(cleaned)}</span></li>`;
-    })
-    .join("")}</ul>`;
-}
-
 function renderBriefingCards(items) {
   if (!items || !items.length) return "";
   return `
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
       ${items
         .map((item) => {
           const num = String(item.index).padStart(2, "0");
@@ -311,9 +235,7 @@ function renderSortButtons() {
   document.querySelectorAll(".sort-btn").forEach((btn) => {
     const active = btn.dataset.sort === state.sort;
     btn.className = `sort-btn px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-      active
-        ? "theme-accent-btn border"
-        : "theme-text-muted hover:opacity-80"
+      active ? "theme-accent-btn border" : "theme-text-muted hover:opacity-80"
     }`;
   });
 }
@@ -322,9 +244,9 @@ function renderSkeletons() {
   els.storyFeed.innerHTML = Array.from({ length: 6 })
     .map(
       () => `
-      <div class="rounded-xl border border-slate-200 dark:border-hairline bg-white dark:bg-surface p-4 animate-pulse space-y-3">
-        <div class="h-4 bg-slate-200 dark:bg-slate-800 rounded w-3/4"></div>
-        <div class="h-3 bg-slate-100 dark:bg-slate-800/70 rounded w-1/3"></div>
+      <div class="rounded-xl border theme-surface p-4 animate-pulse space-y-3">
+        <div class="h-4 bg-slate-500/20 rounded w-3/4"></div>
+        <div class="h-3 bg-slate-500/10 rounded w-1/3"></div>
       </div>`
     )
     .join("");
@@ -338,7 +260,7 @@ function renderPreviewPanel(story) {
 
   if (isLoading) {
     return `
-      <div class="mt-3 pt-3 border-t border-slate-200 dark:border-hairline/80 text-xs font-mono text-slate-500 dark:text-slate-400 animate-pulse">
+      <div class="mt-3 pt-3 border-t theme-border text-xs font-mono theme-text-muted animate-pulse">
         Fetching brief summary...
       </div>
     `;
@@ -348,23 +270,23 @@ function renderPreviewPanel(story) {
 
   const sourceBadge =
     preview.source === "ai"
-      ? `<span class="text-[11px] font-mono text-pulseOrange">AI BRIEF • ${escapeHtml(preview.model || state.ollama.model)}</span>`
-      : `<span class="text-[11px] font-mono text-slate-400 dark:text-slate-500">ARTICLE EXCERPT</span>`;
+      ? `<span class="text-[11px] font-mono theme-accent-text">AI BRIEF • ${escapeHtml(preview.model || state.ollama.model)}</span>`
+      : `<span class="text-[11px] font-mono theme-text-muted">ARTICLE EXCERPT</span>`;
 
   return `
-    <div class="mt-3.5 pt-3.5 border-t border-slate-200 dark:border-hairline/80 space-y-2.5" data-preview-panel>
+    <div class="mt-3.5 pt-3.5 border-t theme-border space-y-2.5" data-preview-panel>
       <div class="flex items-center justify-between gap-2">
         ${sourceBadge}
         <a
           href="${escapeHtml(story.url)}"
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-xs font-medium text-pulseOrange hover:underline"
+          class="inline-flex items-center gap-1 text-xs font-medium theme-accent-text hover:underline"
         >
           Open Article ↗
         </a>
       </div>
-      <p class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+      <p class="text-sm theme-text-secondary leading-relaxed">
         ${escapeHtml(preview.summary)}
       </p>
     </div>
@@ -396,12 +318,14 @@ async function toggleBookmark(storyId) {
     state.stories = state.stories.filter((s) => s.id !== storyId);
   }
   renderStories();
+  showToast(nextBookmarked ? "Saved to bookmarks" : "Removed from bookmarks");
 
   try {
     await fetch(`/api/bookmarks/${storyId}`, {
       method: nextBookmarked ? "POST" : "DELETE",
     });
   } catch {
+    showToast("Failed to update bookmark", "error");
     fetchStories();
   }
 }
@@ -446,8 +370,8 @@ function renderStories() {
 
   if (!state.stories.length) {
     els.storyFeed.innerHTML = `
-      <div class="rounded-xl border border-slate-200 dark:border-hairline bg-white dark:bg-surface p-10 text-center text-slate-500 dark:text-slate-400 text-sm">
-        ${state.category === "Saved" ? "No saved stories yet. Click the ★ icon on any story to save it." : 'No stories matched your current filter. Try switching to <button id="resetToAllBtn" class="text-pulseOrange hover:underline cursor-pointer">All Tech</button>.'}
+      <div class="rounded-xl border theme-surface p-10 text-center theme-text-muted text-sm">
+        ${state.category === "Saved" ? "No saved stories yet. Click the ★ icon on any story to save it." : 'No stories matched your current filter. Try switching to <button id="resetToAllBtn" class="theme-accent-text hover:underline cursor-pointer">All Tech</button>.'}
       </div>
     `;
     document.getElementById("resetToAllBtn")?.addEventListener("click", () => {
@@ -485,6 +409,7 @@ function renderStories() {
         <article
           data-story-card="${story.id}"
           data-story-idx="${idx}"
+          aria-expanded="${isExpanded}"
           title="Click card for a brief description"
           class="story-card group rounded-xl border theme-surface-interactive ${borderClass} transition p-4 sm:p-5 cursor-pointer"
         >
@@ -622,7 +547,9 @@ async function fetchStories(refresh = false) {
     const cacheStatus = data.cache_hit ? "cached" : "live";
     els.cacheMeta.textContent = `${state.stories.length} stories • ${cacheStatus} ${timeAgo(Math.floor(data.cached_at))}`;
     renderStories();
+    if (refresh) showToast("Stories refreshed from Hacker News");
   } catch (err) {
+    showToast(`Failed to load stories: ${err.message}`, "error");
     els.storyFeed.innerHTML = `
       <div class="rounded-xl border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-6 text-sm text-red-700 dark:text-red-300">
         Failed to load Hacker News stories: ${escapeHtml(err.message)}
@@ -636,6 +563,7 @@ async function fetchStories(refresh = false) {
 function setBriefingExpanded(expanded) {
   state.briefingExpanded = expanded;
   els.briefingContent.classList.toggle("hidden", !expanded);
+  els.toggleBriefingBtn.setAttribute("aria-expanded", String(expanded));
   els.toggleBriefingText.textContent = expanded ? "Hide" : "Expand";
   els.toggleBriefingIcon.classList.toggle("rotate-180", !expanded);
 }
@@ -679,7 +607,7 @@ async function generateDailyBriefing(refresh = false) {
   els.briefingBtnText.textContent = "Synthesizing...";
   els.toggleBriefingBtn.classList.remove("hidden");
   setBriefingExpanded(true);
-  els.briefingContent.innerHTML = `<p class="text-xs font-mono text-slate-500 dark:text-slate-400 animate-pulse">Reading top 10 AI stories with ${escapeHtml(state.ollama.model)}...</p>`;
+  els.briefingContent.innerHTML = `<p class="text-xs font-mono theme-text-muted animate-pulse">Reading top 10 AI stories with ${escapeHtml(state.ollama.model)}...</p>`;
 
   try {
     const res = await fetch("/api/summarize", {
@@ -693,7 +621,7 @@ async function generateDailyBriefing(refresh = false) {
     els.briefingBtnText.textContent = "Regenerate";
     fetchBriefingHistory();
   } catch (err) {
-    els.briefingContent.innerHTML = `<p class="text-xs text-red-600 dark:text-red-400">${escapeHtml(err.message)}</p>`;
+    els.briefingContent.innerHTML = `<p class="text-xs text-red-500">${escapeHtml(err.message)}</p>`;
     els.briefingBtnText.textContent = "Retry Briefing";
   } finally {
     els.generateBriefingBtn.disabled = !(state.ollama.available && state.ollama.model_installed);
@@ -704,7 +632,7 @@ function renderCommentTree(comments, depth = 0) {
   if (!comments || !comments.length) return "";
   return comments
     .map((c) => {
-      const indentClass = depth > 0 ? "ml-4 sm:ml-6 pl-3.5 border-l border-slate-200 dark:border-hairline" : "";
+      const indentClass = depth > 0 ? "ml-4 sm:ml-6 pl-3.5 border-l theme-border" : "";
       const repliesHtml = c.replies?.length ? renderCommentTree(c.replies, depth + 1) : "";
       return `
         <div class="${indentClass} space-y-2">
@@ -733,7 +661,7 @@ async function openCommentDrawer(storyId, autoSummarize = false) {
   els.drawerSummaryBox.classList.add("hidden");
   els.drawerSummaryContent.innerHTML = "";
   els.drawerSummarizeText.textContent = "Summarize Discussion";
-  els.drawerComments.innerHTML = `<p class="text-xs font-mono text-slate-500 dark:text-slate-400 animate-pulse py-6">Loading discussion thread...</p>`;
+  els.drawerComments.innerHTML = `<p class="text-xs font-mono theme-text-muted animate-pulse py-6">Loading discussion thread...</p>`;
 
   const localStory = state.stories.find((s) => s.id === storyId);
   if (localStory) {
@@ -757,7 +685,7 @@ async function openCommentDrawer(storyId, autoSummarize = false) {
     els.drawerHnLink.href = s.hn_url;
 
     if (!data.comments.length) {
-      els.drawerComments.innerHTML = `<p class="text-sm text-slate-500 dark:text-slate-400 py-6">No comments yet.</p>`;
+      els.drawerComments.innerHTML = `<p class="text-sm theme-text-muted py-6">No comments yet.</p>`;
     } else {
       els.drawerComments.innerHTML = renderCommentTree(data.comments);
     }
@@ -766,7 +694,7 @@ async function openCommentDrawer(storyId, autoSummarize = false) {
       await summarizeActiveThread();
     }
   } catch (err) {
-    els.drawerComments.innerHTML = `<p class="text-sm text-red-600 dark:text-red-400 py-6">${escapeHtml(err.message)}</p>`;
+    els.drawerComments.innerHTML = `<p class="text-sm text-red-500 py-6">${escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -776,7 +704,7 @@ async function summarizeActiveThread() {
   els.drawerSummarizeText.textContent = "Streaming...";
   els.drawerSummaryBox.classList.remove("hidden");
   els.drawerSummaryModel.textContent = state.ollama.model;
-  els.drawerSummaryContent.innerHTML = `<p class="text-xs font-mono text-slate-500 dark:text-slate-400 animate-pulse">Synthesizing top 10 comments...</p>`;
+  els.drawerSummaryContent.innerHTML = `<p class="text-xs font-mono theme-text-muted animate-pulse">Synthesizing top 10 comments...</p>`;
 
   try {
     const res = await fetch("/api/summarize/stream", {
@@ -819,7 +747,7 @@ async function summarizeActiveThread() {
 
     els.drawerSummarizeText.textContent = "Summarized";
   } catch (err) {
-    els.drawerSummaryContent.innerHTML = `<p class="text-xs text-red-600 dark:text-red-400">${escapeHtml(err.message)}</p>`;
+    els.drawerSummaryContent.innerHTML = `<p class="text-xs text-red-500">${escapeHtml(err.message)}</p>`;
     els.drawerSummarizeText.textContent = "Retry Summary";
   } finally {
     els.drawerSummarizeBtn.disabled = !(state.ollama.available && state.ollama.model_installed);
@@ -840,87 +768,6 @@ function moveFocus(delta) {
   const card = document.querySelector(`[data-story-idx="${next}"]`);
   card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
-
-// Event Listeners
-document.querySelectorAll(".sort-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    state.sort = btn.dataset.sort;
-    state.focusedIndex = -1;
-    fetchStories();
-  });
-});
-
-let searchTimer;
-function handleSearch(val) {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    state.query = val;
-    state.focusedIndex = -1;
-    fetchStories();
-  }, 180);
-}
-
-els.searchInput.addEventListener("input", (e) => {
-  els.mobileSearchInput.value = e.target.value;
-  handleSearch(e.target.value);
-});
-
-els.mobileSearchInput.addEventListener("input", (e) => {
-  els.searchInput.value = e.target.value;
-  handleSearch(e.target.value);
-});
-
-els.modelSelect.addEventListener("change", (e) => {
-  state.selectedModel = e.target.value;
-  localStorage.setItem("hn-pulse-model", state.selectedModel);
-  fetchOllamaStatus();
-});
-
-els.briefingHistorySelect.addEventListener("change", (e) => {
-  const id = Number(e.target.value);
-  if (!id) return;
-  const entry = state.briefingHistory.find((h) => h.id === id);
-  if (entry) {
-    displayBriefingData(entry);
-  }
-});
-
-document.addEventListener("keydown", (e) => {
-  const activeTag = document.activeElement?.tagName;
-  const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
-
-  if (e.key === "Escape") {
-    closeDrawer();
-    return;
-  }
-  if (isTyping) return;
-
-  if (e.key === "/") {
-    e.preventDefault();
-    els.searchInput.focus();
-  } else if (e.key === "j") {
-    e.preventDefault();
-    moveFocus(1);
-  } else if (e.key === "k") {
-    e.preventDefault();
-    moveFocus(-1);
-  } else if (state.focusedIndex >= 0 && state.stories[state.focusedIndex]) {
-    const story = state.stories[state.focusedIndex];
-    if (e.key === "Enter") {
-      e.preventDefault();
-      toggleStoryPreview(story.id);
-    } else if (e.key === "o") {
-      markRead(story.id);
-      window.open(story.url, "_blank", "noopener,noreferrer");
-    } else if (e.key === "c") {
-      openCommentDrawer(story.id, false);
-    } else if (e.key === "t" && state.ollama.available && state.ollama.model_installed) {
-      openCommentDrawer(story.id, true);
-    } else if (e.key === "b") {
-      toggleBookmark(story.id);
-    }
-  }
-});
 
 function toggleChatPanel(forceOpen = null) {
   state.chatOpen = forceOpen !== null ? forceOpen : !state.chatOpen;
@@ -1028,7 +875,95 @@ async function sendChatMessage(messageText) {
   }
 }
 
-els.themeSelect.addEventListener("change", (e) => applyTheme(e.target.value));
+// Event Listeners
+document.querySelectorAll(".sort-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.sort = btn.dataset.sort;
+    state.focusedIndex = -1;
+    fetchStories();
+  });
+});
+
+let searchTimer;
+function handleSearch(val) {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.query = val;
+    state.focusedIndex = -1;
+    fetchStories();
+  }, 180);
+}
+
+els.searchInput.addEventListener("input", (e) => {
+  els.mobileSearchInput.value = e.target.value;
+  handleSearch(e.target.value);
+});
+
+els.mobileSearchInput.addEventListener("input", (e) => {
+  els.searchInput.value = e.target.value;
+  handleSearch(e.target.value);
+});
+
+els.modelSelect.addEventListener("change", (e) => {
+  state.selectedModel = e.target.value;
+  localStorage.setItem("hn-pulse-model", state.selectedModel);
+  fetchOllamaStatus();
+});
+
+els.briefingHistorySelect.addEventListener("change", (e) => {
+  const id = Number(e.target.value);
+  if (!id) return;
+  const entry = state.briefingHistory.find((h) => h.id === id);
+  if (entry) {
+    displayBriefingData(entry);
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  const activeTag = document.activeElement?.tagName;
+  const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+
+  if (e.key === "Escape") {
+    closeDrawer();
+    toggleChatPanel(false);
+    return;
+  }
+  if (isTyping) return;
+
+  if (e.key === "/") {
+    e.preventDefault();
+    els.searchInput.focus();
+  } else if (e.key === "j") {
+    e.preventDefault();
+    moveFocus(1);
+  } else if (e.key === "k") {
+    e.preventDefault();
+    moveFocus(-1);
+  } else if (state.focusedIndex >= 0 && state.stories[state.focusedIndex]) {
+    const story = state.stories[state.focusedIndex];
+    if (e.key === "Enter") {
+      e.preventDefault();
+      toggleStoryPreview(story.id);
+    } else if (e.key === "o") {
+      markRead(story.id);
+      window.open(story.url, "_blank", "noopener,noreferrer");
+    } else if (e.key === "c") {
+      openCommentDrawer(story.id, false);
+    } else if (e.key === "t" && state.ollama.available && state.ollama.model_installed) {
+      openCommentDrawer(story.id, true);
+    } else if (e.key === "b") {
+      toggleBookmark(story.id);
+    }
+  }
+});
+
+els.themeSelect.addEventListener("change", (e) => applyTheme(e.target.value, els.themeSelect));
+els.refreshBtn.addEventListener("click", () => fetchStories(true));
+els.generateBriefingBtn.addEventListener("click", () => generateDailyBriefing(false));
+els.toggleBriefingBtn.addEventListener("click", () => setBriefingExpanded(!state.briefingExpanded));
+els.drawerSummarizeBtn.addEventListener("click", summarizeActiveThread);
+els.closeDrawerBtn.addEventListener("click", closeDrawer);
+els.drawerBackdrop.addEventListener("click", closeDrawer);
 els.chatToggleBtn.addEventListener("click", () => toggleChatPanel());
 els.chatCloseBtn.addEventListener("click", () => toggleChatPanel(false));
 els.chatClearBtn.addEventListener("click", () => {
@@ -1044,15 +979,9 @@ els.chatForm.addEventListener("submit", (e) => {
 document.querySelectorAll(".chat-suggestion").forEach((btn) => {
   btn.addEventListener("click", () => sendChatMessage(btn.dataset.chatPrompt));
 });
-els.refreshBtn.addEventListener("click", () => fetchStories(true));
-els.generateBriefingBtn.addEventListener("click", () => generateDailyBriefing(false));
-els.toggleBriefingBtn.addEventListener("click", () => setBriefingExpanded(!state.briefingExpanded));
-els.drawerSummarizeBtn.addEventListener("click", summarizeActiveThread);
-els.closeDrawerBtn.addEventListener("click", closeDrawer);
-els.drawerBackdrop.addEventListener("click", closeDrawer);
 
 // Init
-applyTheme(localStorage.getItem("hn-pulse-theme") || "obsidian");
+applyTheme(localStorage.getItem("hn-pulse-theme") || "obsidian", els.themeSelect);
 fetchOllamaStatus();
 fetchBriefingHistory();
 fetchStories();

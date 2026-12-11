@@ -13,24 +13,11 @@
       document.documentElement.classList.toggle("dark", !lightThemes.has(saved));
     })();
   </script>
-  <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-          }
-        }
-      }
-    };
-  </script>
+  <link rel="stylesheet" href="/static/dist/tailwind.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
 </head>
 <body class="theme-page font-sans antialiased min-h-screen transition-colors duration-150">
   <!-- Top Navigation -->
@@ -258,7 +245,7 @@
 
     <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
       <!-- Thread TL;DR Box -->
-      <div id="drawerSummaryBox" class="hidden rounded-xl border theme-accent-btn p-4 text-sm theme-text-primary space-y-2">
+      <div id="drawerSummaryBox" aria-live="polite" class="hidden rounded-xl border theme-accent-btn p-4 text-sm theme-text-primary space-y-2">
         <div class="flex items-center justify-between text-xs font-mono theme-accent-text">
           <span>THREAD TL;DR • LOCAL AI</span>
           <span id="drawerSummaryModel" class="theme-text-muted"></span>
@@ -349,6 +336,9 @@
     </form>
   </section>
 
-  <script src="/static/app.js?v=4"></script>
+  <!-- Toast Container -->
+  <div id="toastContainer" aria-live="polite" class="fixed bottom-5 left-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script type="module" src="/static/js/main.js?v=5"></script>
 </body>
 </html>

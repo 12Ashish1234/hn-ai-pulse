@@ -1,5 +1,6 @@
 import json
 import re
+from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -32,6 +33,7 @@ async def extract_search_queries(
     message: str,
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
+    http_client: httpx.AsyncClient | None = None,
 ) -> list[str]:
     """Use Ollama to extract 1-2 focused Hacker News search queries from a user's question."""
     system = (
@@ -46,6 +48,7 @@ async def extract_search_queries(
             base_url=base_url,
             model=model,
             response_format="json",
+            http_client=http_client,
         )
         parsed = json.loads(raw)
         queries = parsed.get("queries") if isinstance(parsed, dict) else None
@@ -58,19 +61,24 @@ async def extract_search_queries(
     return fallback_keywords(message)
 
 
-async def search_hn_algolia(query: str, hits_per_page: int = 10) -> list[dict[str, Any]]:
+async def search_hn_algolia(
+    query: str,
+    hits_per_page: int = 10,
+    http_client: httpx.AsyncClient | None = None,
+) -> list[dict[str, Any]]:
     """Search Hacker News stories via the official HN Algolia Search API."""
     if not query.strip():
         return []
     timeout = httpx.Timeout(8.0, connect=4.0)
-    params = {
+    params: dict[str, Any] = {
         "query": query.strip(),
         "tags": "story",
         "hitsPerPage": hits_per_page,
     }
+    client_cm = nullcontext(http_client) if http_client is not None else httpx.AsyncClient(timeout=timeout)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.get(HN_ALGOLIA_SEARCH_URL, params=params)
+        async with client_cm as client:
+            resp = await client.get(HN_ALGOLIA_SEARCH_URL, params=params, timeout=timeout)
             resp.raise_for_status()
             data = resp.json()
     except (httpx.HTTPError, ValueError):
@@ -148,14 +156,17 @@ async def run_hn_chat(
     history: list[dict[str, str]] | None = None,
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
+    http_client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Search HN (cached /v0/ feed + HN Search API) and synthesize a grounded answer via Ollama."""
-    queries = await extract_search_queries(message, base_url=base_url, model=model)
+    queries = await extract_search_queries(
+        message, base_url=base_url, model=model, http_client=http_client
+    )
 
     local_matches = search_cached_stories(cached_stories, queries, limit=4)
     algolia_batches = []
     for q in queries[:2]:
-        algolia_batches.extend(await search_hn_algolia(q, hits_per_page=6))
+        algolia_batches.extend(await search_hn_algolia(q, hits_per_page=6, http_client=http_client))
 
     # Merge and deduplicate while preserving frontpage relevance + Algolia hits
     seen_ids: set[int] = set()
@@ -201,6 +212,7 @@ async def run_hn_chat(
         system=system,
         base_url=base_url,
         model=model,
+        http_client=http_client,
     )
 
     return {

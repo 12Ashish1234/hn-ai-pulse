@@ -20,3 +20,8 @@ hn_pulse.db-*
 .DS_Store
 .vscode/
 .idea/
+
+# Frontend build deps (keep compiled static/dist/tailwind.css tracked)
+node_modules/
+!static/dist/
+!static/dist/tailwind.css

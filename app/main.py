@@ -1,7 +1,10 @@
 import asyncio
 import json
+import logging
 import os
-from datetime import datetime, timezone
+import time
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -25,6 +28,12 @@ from app.ollama_client import (
 )
 from app.preview_client import build_story_preview
 
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO"),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("hn_ai_pulse")
+
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 ALLOWED_ORIGINS = [
@@ -36,7 +45,18 @@ ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
-app = FastAPI(title="HN AI Pulse", version="0.2.0")
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    limits = httpx.Limits(max_connections=50, max_keepalive_connections=20)
+    async with httpx.AsyncClient(limits=limits, timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+        application.state.http_client = client
+        logger.info("Shared httpx.AsyncClient pool initialized")
+        yield
+    logger.info("Shared httpx.AsyncClient pool closed")
+
+
+app = FastAPI(title="HN AI Pulse", version="0.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -46,11 +66,15 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
+async def add_security_headers_and_log(request: Request, call_next):
+    start = time.perf_counter()
     response = await call_next(request)
+    duration_ms = round((time.perf_counter() - start) * 1000, 1)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path.startswith("/api/"):
+        logger.info("%s %s status=%s duration_ms=%s", request.method, request.url.path, response.status_code, duration_ms)
     return response
 
 
@@ -86,16 +110,22 @@ class ChatRequest(BaseModel):
     model: str | None = None
 
 
+def _get_http_client() -> httpx.AsyncClient | None:
+    return getattr(app.state, "http_client", None)
+
+
 async def _refresh_stories_in_background() -> None:
     if _refresh_lock.locked():
         return
     async with _refresh_lock:
         try:
-            raw_items = await fetch_top_and_best_stories()
+            raw_items = await fetch_top_and_best_stories(http_client=_get_http_client())
             processed = process_stories(raw_items)
             cache.set("hn_stories_v1", processed)
-        except httpx.HTTPError:
-            pass
+            cache.index_stories_fts(processed)
+            logger.info("Background SWR refresh updated %d stories", len(processed))
+        except httpx.HTTPError as exc:
+            logger.warning("Background SWR refresh failed: %s", exc)
 
 
 async def _get_or_fetch_stories(refresh: bool = False) -> tuple[list[dict[str, Any]], float, bool]:
@@ -110,9 +140,10 @@ async def _get_or_fetch_stories(refresh: bool = False) -> tuple[list[dict[str, A
             return cached, updated_at, True
 
     async with _refresh_lock:
-        raw_items = await fetch_top_and_best_stories()
+        raw_items = await fetch_top_and_best_stories(http_client=_get_http_client())
         processed = process_stories(raw_items)
         updated_at = cache.set(cache_key, processed)
+        cache.index_stories_fts(processed)
         return processed, updated_at, False
 
 
@@ -171,16 +202,20 @@ async def get_stories(
         s["bookmarked"] = sid in bookmark_ids
         s["is_read"] = sid in read_ids
 
-    # Filter by search query
+    # Filter by search query (FTS5 with substring fallback)
     query_text = q.strip().lower()
     if query_text:
-        filtered = [
-            s
-            for s in filtered
-            if query_text in s.get("title", "").lower()
-            or query_text in s.get("domain", "").lower()
-            or any(query_text in kw for kw in s.get("matched_keywords", []))
-        ]
+        fts_ids = set(cache.search_stories_fts(query_text))
+        if fts_ids and category != "Saved":
+            filtered = [s for s in filtered if int(s["id"]) in fts_ids]
+        else:
+            filtered = [
+                s
+                for s in filtered
+                if query_text in s.get("title", "").lower()
+                or query_text in s.get("domain", "").lower()
+                or any(query_text in kw for kw in s.get("matched_keywords", []))
+            ]
 
     # Sort
     if sort == "top":
@@ -213,7 +248,7 @@ async def get_item_comments(
             return {**cached, "cached_at": updated_at, "cache_hit": True}
 
     try:
-        data = await fetch_story_comments(item_id)
+        data = await fetch_story_comments(item_id, http_client=_get_http_client())
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"Failed to fetch comments from HN API: {exc}") from exc
 
@@ -248,7 +283,9 @@ async def get_item_preview(
         comments_resp = await get_item_comments(item_id, refresh=False)
         story = comments_resp["story"]
 
-    preview = await build_story_preview(story, base_url=OLLAMA_BASE_URL, model=active_model)
+    preview = await build_story_preview(
+        story, base_url=OLLAMA_BASE_URL, model=active_model, http_client=_get_http_client()
+    )
     updated_at = cache.set(cache_key, preview)
     return {**preview, "cached_at": updated_at, "cache_hit": False}
 
@@ -300,7 +337,9 @@ async def mark_story_read(story_id: int) -> dict[str, Any]:
 @app.get("/api/ollama/status")
 async def ollama_status(model: str | None = Query(default=None)) -> dict[str, Any]:
     active_model = _resolve_model(model)
-    return await check_ollama_status(base_url=OLLAMA_BASE_URL, model=active_model)
+    return await check_ollama_status(
+        base_url=OLLAMA_BASE_URL, model=active_model, http_client=_get_http_client()
+    )
 
 
 def _format_ollama_error(exc: httpx.HTTPError) -> str:
@@ -322,7 +361,10 @@ async def get_briefings_history() -> dict[str, Any]:
 @app.post("/api/summarize")
 async def summarize(req: SummarizeRequest) -> dict[str, Any]:
     active_model = _resolve_model(req.model)
-    status = await check_ollama_status(base_url=OLLAMA_BASE_URL, model=active_model)
+    http_client = _get_http_client()
+    status = await check_ollama_status(
+        base_url=OLLAMA_BASE_URL, model=active_model, http_client=http_client
+    )
     if not status["available"]:
         raise HTTPException(status_code=503, detail=status["reason"] or "Ollama is unavailable")
 
@@ -336,7 +378,7 @@ async def summarize(req: SummarizeRequest) -> dict[str, Any]:
         stories, _, _ = await _get_or_fetch_stories(refresh=False)
         try:
             briefing = await summarize_daily_briefing(
-                stories, base_url=OLLAMA_BASE_URL, model=active_model, limit=10
+                stories, base_url=OLLAMA_BASE_URL, model=active_model, limit=10, http_client=http_client
             )
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=502, detail=_format_ollama_error(exc)) from exc
@@ -348,7 +390,7 @@ async def summarize(req: SummarizeRequest) -> dict[str, Any]:
             "items": briefing["items"],
         }
         updated_at = cache.set(cache_key, payload)
-        date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        date_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
         cache.save_briefing_history(date_str=date_str, model=active_model, payload=payload)
         return {**payload, "cached_at": updated_at, "cache_hit": False}
 
@@ -369,6 +411,7 @@ async def summarize(req: SummarizeRequest) -> dict[str, Any]:
             comments_resp["comments"],
             base_url=OLLAMA_BASE_URL,
             model=active_model,
+            http_client=http_client,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=_format_ollama_error(exc)) from exc
@@ -390,7 +433,10 @@ async def summarize_stream(req: SummarizeRequest) -> StreamingResponse:
         raise HTTPException(status_code=400, detail="Streaming is supported for thread mode with story_id")
 
     active_model = _resolve_model(req.model)
-    status = await check_ollama_status(base_url=OLLAMA_BASE_URL, model=active_model)
+    http_client = _get_http_client()
+    status = await check_ollama_status(
+        base_url=OLLAMA_BASE_URL, model=active_model, http_client=http_client
+    )
     if not status["available"]:
         raise HTTPException(status_code=503, detail=status["reason"] or "Ollama is unavailable")
 
@@ -412,6 +458,7 @@ async def summarize_stream(req: SummarizeRequest) -> StreamingResponse:
                 comments_resp["comments"],
                 base_url=OLLAMA_BASE_URL,
                 model=active_model,
+                http_client=http_client,
             ):
                 chunks.append(token)
                 yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
@@ -440,7 +487,10 @@ async def chat_with_hn(req: ChatRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 
     active_model = _resolve_model(req.model)
-    status = await check_ollama_status(base_url=OLLAMA_BASE_URL, model=active_model)
+    http_client = _get_http_client()
+    status = await check_ollama_status(
+        base_url=OLLAMA_BASE_URL, model=active_model, http_client=http_client
+    )
     if not status["available"]:
         raise HTTPException(status_code=503, detail=status["reason"] or "Ollama is unavailable")
 
@@ -452,6 +502,7 @@ async def chat_with_hn(req: ChatRequest) -> dict[str, Any]:
             history=[m.model_dump() for m in req.history],
             base_url=OLLAMA_BASE_URL,
             model=active_model,
+            http_client=http_client,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=_format_ollama_error(exc)) from exc

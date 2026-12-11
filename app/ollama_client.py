@@ -1,6 +1,7 @@
 import html
 import json
 import re
+from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -22,12 +23,14 @@ def strip_html(raw_html: str) -> str:
 async def check_ollama_status(
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
+    http_client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Check whether local Ollama is reachable and if the configured model is available."""
     timeout = httpx.Timeout(2.0, connect=1.0)
+    client_cm = nullcontext(http_client) if http_client is not None else httpx.AsyncClient(timeout=timeout)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.get(f"{base_url}/api/tags")
+        async with client_cm as client:
+            resp = await client.get(f"{base_url}/api/tags", timeout=timeout)
             resp.raise_for_status()
             data = resp.json()
             models = [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
@@ -61,6 +64,7 @@ async def generate_with_ollama(
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
     response_format: str | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> str:
     """Call local Ollama /api/generate endpoint."""
     timeout = httpx.Timeout(120.0, connect=3.0)
@@ -75,8 +79,9 @@ async def generate_with_ollama(
     }
     if response_format:
         payload["format"] = response_format
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(f"{base_url}/api/generate", json=payload)
+    client_cm = nullcontext(http_client) if http_client is not None else httpx.AsyncClient(timeout=timeout)
+    async with client_cm as client:
+        resp = await client.post(f"{base_url}/api/generate", json=payload, timeout=timeout)
         resp.raise_for_status()
         data = resp.json()
         return (data.get("response") or "").strip()
@@ -101,7 +106,7 @@ def _parse_briefing_takeaways(raw_response: str, count: int) -> dict[int, str]:
         pass
 
     # Fallback: parse numbered lines like "1. ..." or "- ..."
-    lines = [l.strip() for l in raw_response.splitlines() if l.strip()]
+    lines = [raw_line.strip() for raw_line in raw_response.splitlines() if raw_line.strip()]
     for pos, line in enumerate(lines, 1):
         match = re.match(r"^(\d+)[.):]\s*(.+)$", line)
         if match:
@@ -118,6 +123,7 @@ async def summarize_daily_briefing(
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
     limit: int = 10,
+    http_client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Generate a structured Daily AI Briefing summarizing the top 10 AI stories."""
     top_ai = [s for s in stories if s.get("is_ai_related")][:limit]
@@ -144,6 +150,7 @@ async def summarize_daily_briefing(
         base_url=base_url,
         model=model,
         response_format="json",
+        http_client=http_client,
     )
     takeaways = _parse_briefing_takeaways(raw, len(top_ai))
 
@@ -178,6 +185,7 @@ async def summarize_thread(
     comments: list[dict[str, Any]],
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
+    http_client: httpx.AsyncClient | None = None,
 ) -> str:
     """Synthesize top 10 comments of a story into key community takeaways."""
     top_comments = comments[:10]
@@ -202,7 +210,9 @@ async def summarize_thread(
         f"Story: {story.get('title', 'Untitled')}\n\n"
         "Top Comments:\n" + "\n\n".join(formatted_comments)
     )
-    return await generate_with_ollama(prompt=prompt, system=system, base_url=base_url, model=model)
+    return await generate_with_ollama(
+        prompt=prompt, system=system, base_url=base_url, model=model, http_client=http_client
+    )
 
 
 async def stream_thread_summary(
@@ -210,6 +220,7 @@ async def stream_thread_summary(
     comments: list[dict[str, Any]],
     base_url: str = OLLAMA_BASE_URL,
     model: str = OLLAMA_MODEL,
+    http_client: httpx.AsyncClient | None = None,
 ):
     """Async generator yielding text chunks for a thread TL;DR from Ollama."""
     top_comments = comments[:10]
@@ -244,8 +255,9 @@ async def stream_thread_summary(
         "options": {"temperature": 0.3},
     }
     timeout = httpx.Timeout(120.0, connect=3.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        async with client.stream("POST", f"{base_url}/api/generate", json=payload) as resp:
+    client_cm = nullcontext(http_client) if http_client is not None else httpx.AsyncClient(timeout=timeout)
+    async with client_cm as client:
+        async with client.stream("POST", f"{base_url}/api/generate", json=payload, timeout=timeout) as resp:
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 if not line:

@@ -319,3 +319,34 @@ def test_chat_endpoint_searches_hn_and_replies(tmp_path: Path):
         assert data["search_queries"] == ["rust async"]
         assert len(data["stories"]) == 2
         assert {s["id"] for s in data["stories"]} == {401, 402}
+
+
+def test_sqlite_wal_and_fts5_search(tmp_path: Path):
+    db_file = tmp_path / "fts.db"
+    c = PulseCache(db_path=db_file, ttl_seconds=900)
+    with c._connect() as conn:
+        mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        assert mode.lower() == "wal"
+
+    c.index_stories_fts(
+        [
+            {
+                "id": 501,
+                "title": "Zero-copy IPC in Rust with io_uring",
+                "domain": "rust-lang.org",
+                "category": "Infra & Hardware",
+                "matched_keywords": ["rust", "kernel"],
+            },
+            {
+                "id": 502,
+                "title": "Fine-tuning Gemma4 on Apple Silicon MLX",
+                "domain": "huggingface.co",
+                "category": "Open Weights",
+                "matched_keywords": ["gemma", "mlx"],
+            },
+        ]
+    )
+    assert c.search_stories_fts("io_uring") == [501]
+    assert c.search_stories_fts("apple mlx") == [502]
+    assert isinstance(c.search_stories_fts("c++"), list)
+    assert c.search_stories_fts("nonexistentxyz") == []

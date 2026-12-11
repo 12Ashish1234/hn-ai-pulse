@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import builtins
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any
+
+_FTS_TOKEN_RE = re.compile(r"[a-zA-Z0-9]+")
 
 
 class PulseCache:
@@ -19,6 +23,8 @@ class PulseCache:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
         return conn
 
     def _init_db(self) -> None:
@@ -58,6 +64,17 @@ class PulseCache:
                     model TEXT NOT NULL,
                     payload_json TEXT NOT NULL,
                     created_at REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS stories_fts USING fts5(
+                    story_id UNINDEXED,
+                    title,
+                    domain,
+                    category,
+                    keywords
                 )
                 """
             )
@@ -141,7 +158,7 @@ class PulseCache:
             results.append(story)
         return results
 
-    def list_bookmark_ids(self) -> set[int]:
+    def list_bookmark_ids(self) -> builtins.set[int]:
         with self._connect() as conn:
             rows = conn.execute("SELECT story_id FROM bookmarks").fetchall()
         return {int(r["story_id"]) for r in rows}
@@ -180,7 +197,7 @@ class PulseCache:
             )
             conn.commit()
 
-    def list_read_ids(self) -> set[int]:
+    def list_read_ids(self) -> builtins.set[int]:
         with self._connect() as conn:
             rows = conn.execute("SELECT story_id FROM read_items").fetchall()
         return {int(r["story_id"]) for r in rows}
@@ -220,3 +237,41 @@ class PulseCache:
             }
             for r in rows
         ]
+
+    # --- Full-Text Search (FTS5) ---
+    def index_stories_fts(self, stories: list[dict[str, Any]]) -> None:
+        """Rebuild the FTS5 index for the current batch of stories."""
+        rows = [
+            (
+                str(s.get("id", "")),
+                str(s.get("title", "")),
+                str(s.get("domain", "")),
+                str(s.get("category", "")),
+                " ".join(s.get("matched_keywords", [])),
+            )
+            for s in stories
+            if s.get("id") is not None
+        ]
+        with self._connect() as conn:
+            conn.execute("DELETE FROM stories_fts")
+            conn.executemany(
+                "INSERT INTO stories_fts (story_id, title, domain, category, keywords) VALUES (?, ?, ?, ?, ?)",
+                rows,
+            )
+            conn.commit()
+
+    def search_stories_fts(self, query: str) -> list[int]:
+        """Return matching story IDs ordered by FTS5 BM25 rank."""
+        tokens = _FTS_TOKEN_RE.findall(query.lower())
+        if not tokens:
+            return []
+        fts_expr = " AND ".join(f'"{t}"*' for t in tokens[:6])
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT story_id FROM stories_fts WHERE stories_fts MATCH ? ORDER BY rank",
+                    (fts_expr,),
+                ).fetchall()
+            return [int(r["story_id"]) for r in rows]
+        except sqlite3.OperationalError:
+            return []

@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -23,12 +24,14 @@ async def _fetch_json(
 async def fetch_top_and_best_stories(
     limit: int = MAX_STORIES_TO_FETCH,
     base_url: str = HN_API_BASE,
+    http_client: httpx.AsyncClient | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch topstories and beststories IDs, then fetch up to `limit` unique items concurrently."""
     timeout = httpx.Timeout(12.0, connect=6.0)
     semaphore = asyncio.Semaphore(20)
+    client_cm = nullcontext(http_client) if http_client is not None else httpx.AsyncClient(timeout=timeout)
 
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with client_cm as client:
         top_ids, best_ids = await asyncio.gather(
             _fetch_json(client, f"{base_url}/topstories.json"),
             _fetch_json(client, f"{base_url}/beststories.json"),
@@ -73,12 +76,14 @@ async def fetch_story_comments(
     max_top_level: int = 20,
     max_depth: int = 2,
     base_url: str = HN_API_BASE,
+    http_client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Fetch a story item and its top-level comments (plus nested replies up to max_depth)."""
     timeout = httpx.Timeout(12.0, connect=6.0)
     semaphore = asyncio.Semaphore(20)
+    client_cm = nullcontext(http_client) if http_client is not None else httpx.AsyncClient(timeout=timeout)
 
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with client_cm as client:
         story = await _fetch_json(client, f"{base_url}/item/{story_id}.json")
         if not isinstance(story, dict):
             return {"story": None, "comments": []}
