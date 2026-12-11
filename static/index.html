@@ -16,10 +16,55 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/dist/tailwind.css?v=5" />
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/dist/tailwind.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
 </head>
 <body class="theme-page font-sans antialiased min-h-screen transition-colors duration-150">
+  <!-- Animated Aurora Background -->
+  <div id="auroraBackdrop" aria-hidden="true">
+    <div class="aurora-grid"></div>
+    <div class="aurora-particles"></div>
+    <div class="aurora-orb aurora-orb-1"></div>
+    <div class="aurora-orb aurora-orb-2"></div>
+    <div class="aurora-orb aurora-orb-3"></div>
+    <div class="aurora-beam aurora-beam-1"></div>
+    <div class="aurora-beam aurora-beam-2"></div>
+  </div>
+
+  <!-- Animated Matrix Rain Background -->
+  <div id="matrixBackdrop" class="motion-backdrop" aria-hidden="true">
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-stream"></div>
+    <div class="matrix-scanline"></div>
+  </div>
+
+  <!-- Animated Synthwave 3D Grid Background -->
+  <div id="synthwaveBackdrop" class="motion-backdrop" aria-hidden="true">
+    <div class="synth-sun"></div>
+    <div class="synth-horizon">
+      <div class="synth-grid-floor"></div>
+    </div>
+  </div>
+
+  <!-- Animated Deep Sea Bioluminescent Background -->
+  <div id="deepSeaBackdrop" class="motion-backdrop" aria-hidden="true">
+    <div class="sea-wave sea-wave-1"></div>
+    <div class="sea-wave sea-wave-2"></div>
+    <div class="sea-bubble"></div>
+    <div class="sea-bubble"></div>
+    <div class="sea-bubble"></div>
+    <div class="sea-bubble"></div>
+    <div class="sea-bubble"></div>
+    <div class="sea-bubble"></div>
+  </div>
   <!-- Top Navigation -->
   <header class="sticky top-0 z-30 border-b theme-header backdrop-blur-md">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -76,6 +121,10 @@
           >
             <option value="obsidian">Obsidian</option>
             <option value="light">Light Paper</option>
+            <option value="aurora">Aurora (Motion)</option>
+            <option value="matrix">Matrix Rain (Motion)</option>
+            <option value="synthwave">Synthwave 3D (Motion)</option>
+            <option value="deep-sea">Deep Sea (Motion)</option>
             <option value="techno">Techno</option>
             <option value="neon">Neon</option>
             <option value="solarized-dark">Solarized Dark</option>
@@ -102,7 +151,7 @@
     </div>
   </header>
 
-  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+  <main class="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
     <!-- Daily AI Briefing Banner -->
     <section id="briefingBanner" class="rounded-xl border theme-surface p-5 shadow-sm">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -339,6 +388,6 @@
   <!-- Toast Container -->
   <div id="toastContainer" aria-live="polite" class="fixed bottom-5 left-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <script type="module" src="/static/js/main.js?v=5"></script>
+  <script type="module" src="/static/js/main.js?v=8"></script>
 </body>
 </html>
