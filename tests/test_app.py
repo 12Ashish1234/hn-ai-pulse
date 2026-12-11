@@ -266,3 +266,56 @@ def test_bookmarks_read_state_history_and_security_headers(tmp_path: Path):
         hist = client.get("/api/briefings/history").json()
         assert len(hist["history"]) == 1
         assert hist["history"][0]["model"] == "gemma4:e2b"
+
+
+def test_chat_endpoint_searches_hn_and_replies(tmp_path: Path):
+    sample_items = [
+        {
+            "id": 401,
+            "title": "Tokio async runtime internals in Rust",
+            "url": "https://tokio.rs/blog",
+            "score": 210,
+            "descendants": 60,
+            "time": 1700000500,
+            "by": "rustacean",
+        }
+    ]
+    algolia_hits = [
+        {
+            "id": 402,
+            "title": "Building fast async Rust services",
+            "url": "https://example.com/rust-async",
+            "hn_url": "https://news.ycombinator.com/item?id=402",
+            "domain": "example.com",
+            "by": "dev9",
+            "score": 140,
+            "descendants": 32,
+            "time": 1700000400,
+            "source": "hn_search",
+        }
+    ]
+    with (
+        patch("app.main.cache", PulseCache(db_path=tmp_path / "chat.db", ttl_seconds=900)),
+        patch("app.main.fetch_top_and_best_stories", new=AsyncMock(return_value=sample_items)),
+        patch(
+            "app.main.check_ollama_status",
+            new=AsyncMock(return_value={"available": True, "model": "gemma4:e2b", "model_installed": True}),
+        ),
+        patch(
+            "app.chat_client.extract_search_queries",
+            new=AsyncMock(return_value=["rust async"]),
+        ),
+        patch("app.chat_client.search_hn_algolia", new=AsyncMock(return_value=algolia_hits)),
+        patch(
+            "app.chat_client.generate_with_ollama",
+            new=AsyncMock(return_value="Here are two relevant Rust async stories from Hacker News."),
+        ),
+    ):
+        client = TestClient(app)
+        resp = client.post("/api/chat", json={"message": "Find articles on Rust async"})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "Rust async" in data["reply"]
+        assert data["search_queries"] == ["rust async"]
+        assert len(data["stories"]) == 2
+        assert {s["id"] for s in data["stories"]} == {401, 402}

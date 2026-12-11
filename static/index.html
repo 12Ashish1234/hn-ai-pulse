@@ -271,6 +271,84 @@
     </div>
   </aside>
 
-  <script src="/static/app.js?v=3"></script>
+  <!-- Floating Pulse AI Chat Button -->
+  <button
+    id="chatToggleBtn"
+    type="button"
+    title="Ask Pulse AI to search Hacker News"
+    class="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 px-4 py-2.5 rounded-full border theme-accent-pill shadow-lg text-xs font-semibold transition hover:scale-[1.02] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+  >
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+    </svg>
+    <span>Ask Pulse AI</span>
+  </button>
+
+  <!-- Pulse AI Chat Panel -->
+  <section
+    id="chatPanel"
+    aria-label="Pulse AI Search Chat"
+    class="hidden fixed bottom-20 right-5 z-40 w-[calc(100vw-2.5rem)] sm:w-[440px] max-h-[75vh] rounded-2xl border theme-surface shadow-2xl flex flex-col overflow-hidden"
+  >
+    <div class="px-4 py-3 border-b theme-border theme-inset flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2 h-2 rounded-full theme-accent-dot"></span>
+        <h3 class="text-sm font-semibold theme-text-primary truncate">Pulse AI • HN Search</h3>
+        <span id="chatModelBadge" class="text-[10px] font-mono theme-text-muted truncate"></span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button
+          id="chatClearBtn"
+          type="button"
+          title="Clear chat history"
+          class="px-2 py-1 rounded text-[11px] font-mono theme-text-muted hover:opacity-80 cursor-pointer"
+        >
+          Clear
+        </button>
+        <button
+          id="chatCloseBtn"
+          type="button"
+          aria-label="Close chat"
+          class="p-1 rounded theme-text-muted hover:opacity-80 cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="chatMessages" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
+      <div class="rounded-xl border theme-inset p-3 space-y-2">
+        <p class="text-xs theme-text-secondary leading-relaxed">
+          Ask me to find Hacker News articles or discussions on any topic. I'll search the live HN API and summarize the best matches.
+        </p>
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          <button type="button" data-chat-prompt="Find recent articles on local LLMs and llama.cpp" class="chat-suggestion px-2 py-1 rounded-md border theme-surface-interactive text-[11px] theme-text-secondary cursor-pointer">Local LLMs</button>
+          <button type="button" data-chat-prompt="Search for stories about MCP agents and coding tools" class="chat-suggestion px-2 py-1 rounded-md border theme-surface-interactive text-[11px] theme-text-secondary cursor-pointer">MCP & Agents</button>
+          <button type="button" data-chat-prompt="Any good Rust systems programming posts?" class="chat-suggestion px-2 py-1 rounded-md border theme-surface-interactive text-[11px] theme-text-secondary cursor-pointer">Rust Systems</button>
+        </div>
+      </div>
+    </div>
+
+    <form id="chatForm" class="p-3 border-t theme-border theme-inset flex items-center gap-2">
+      <input
+        id="chatInput"
+        type="text"
+        placeholder="Ask to search HN (e.g. 'articles on CUDA kernels')..."
+        class="flex-1 theme-surface border rounded-lg px-3 py-2 text-xs theme-text-primary focus:outline-none"
+        autocomplete="off"
+      />
+      <button
+        id="chatSendBtn"
+        type="submit"
+        class="px-3 py-2 rounded-lg border theme-accent-btn text-xs font-semibold transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+      >
+        Send
+      </button>
+    </form>
+  </section>
+
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

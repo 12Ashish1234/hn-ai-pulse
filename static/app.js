@@ -19,6 +19,8 @@ const state = {
   focusedIndex: -1,
   briefingExpanded: true,
   briefingHistory: [],
+  chatOpen: false,
+  chatHistory: [],
   expandedPreviews: {},
   previews: {},
   loadingPreviews: {},
@@ -59,6 +61,15 @@ const els = {
   drawerSummaryModel: document.getElementById("drawerSummaryModel"),
   drawerSummaryContent: document.getElementById("drawerSummaryContent"),
   drawerComments: document.getElementById("drawerComments"),
+  chatToggleBtn: document.getElementById("chatToggleBtn"),
+  chatPanel: document.getElementById("chatPanel"),
+  chatModelBadge: document.getElementById("chatModelBadge"),
+  chatClearBtn: document.getElementById("chatClearBtn"),
+  chatCloseBtn: document.getElementById("chatCloseBtn"),
+  chatMessages: document.getElementById("chatMessages"),
+  chatForm: document.getElementById("chatForm"),
+  chatInput: document.getElementById("chatInput"),
+  chatSendBtn: document.getElementById("chatSendBtn"),
 };
 
 const LIGHT_THEMES = new Set(["light", "solarized-light"]);
@@ -238,6 +249,8 @@ function updateOllamaUI() {
     els.generateBriefingBtn.title = `Generate Daily AI Briefing using ${model}`;
     els.drawerSummarizeBtn.disabled = false;
     els.drawerSummarizeBtn.title = `Summarize top 10 comments using ${model}`;
+    els.chatSendBtn.disabled = false;
+    els.chatModelBadge.textContent = model;
   } else if (available && !model_installed) {
     els.ollamaDot.className = "w-2 h-2 rounded-full bg-amber-400 shrink-0";
     els.ollamaLabel.textContent = `Ollama: pull ${model}`;
@@ -246,6 +259,8 @@ function updateOllamaUI() {
     els.generateBriefingBtn.title = reason || `Run: ollama pull ${model}`;
     els.drawerSummarizeBtn.disabled = true;
     els.drawerSummarizeBtn.title = reason || `Run: ollama pull ${model}`;
+    els.chatSendBtn.disabled = true;
+    els.chatModelBadge.textContent = "model missing";
   } else {
     els.ollamaDot.className = "w-2 h-2 rounded-full bg-slate-400 dark:bg-slate-500 shrink-0";
     els.ollamaLabel.textContent = "Ollama: Offline";
@@ -255,6 +270,8 @@ function updateOllamaUI() {
     els.generateBriefingBtn.title = offlineTip;
     els.drawerSummarizeBtn.disabled = true;
     els.drawerSummarizeBtn.title = offlineTip;
+    els.chatSendBtn.disabled = true;
+    els.chatModelBadge.textContent = "offline";
   }
   renderStories();
 }
@@ -905,7 +922,128 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+function toggleChatPanel(forceOpen = null) {
+  state.chatOpen = forceOpen !== null ? forceOpen : !state.chatOpen;
+  els.chatPanel.classList.toggle("hidden", !state.chatOpen);
+  if (state.chatOpen) {
+    els.chatInput.focus();
+  }
+}
+
+function appendChatMessage(role, contentHtml) {
+  const wrapper = document.createElement("div");
+  wrapper.className = role === "user" ? "flex justify-end" : "flex justify-start";
+  const bubble = document.createElement("div");
+  bubble.className =
+    role === "user"
+      ? "max-w-[85%] rounded-xl px-3.5 py-2 text-xs theme-accent-pill"
+      : "w-full rounded-xl border theme-inset p-3 text-xs theme-text-secondary space-y-2.5";
+  bubble.innerHTML = contentHtml;
+  wrapper.appendChild(bubble);
+  els.chatMessages.appendChild(wrapper);
+  els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+  return bubble;
+}
+
+function renderChatReply(data) {
+  const replyParagraphs = (data.reply || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => `<p class="leading-relaxed">${formatInlineMarkdown(l)}</p>`)
+    .join("");
+
+  const queriesHtml = (data.search_queries || []).length
+    ? `<div class="text-[10px] font-mono theme-text-muted">Searched HN: ${data.search_queries.map((q) => `<code>${escapeHtml(q)}</code>`).join(", ")}</div>`
+    : "";
+
+  const storiesHtml = (data.stories || []).length
+    ? `<div class="space-y-1.5 pt-2 border-t theme-border">
+        ${data.stories
+          .map(
+            (s) => `
+          <div class="rounded-lg border theme-surface p-2 flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" class="font-medium theme-text-primary hover:underline block truncate">
+                ${escapeHtml(s.title)} ↗
+              </a>
+              <div class="text-[10px] font-mono theme-text-muted">
+                ${escapeHtml(s.domain)} • ▲ ${s.score} • ${s.descendants} comments
+              </div>
+            </div>
+            <button
+              type="button"
+              data-chat-comments="${s.id}"
+              class="chat-open-comments shrink-0 px-2 py-1 rounded border theme-inset text-[10px] font-mono theme-text-secondary cursor-pointer"
+            >
+              Read
+            </button>
+          </div>
+        `
+          )
+          .join("")}
+      </div>`
+    : "";
+
+  return `${queriesHtml}${replyParagraphs}${storiesHtml}`;
+}
+
+async function sendChatMessage(messageText) {
+  const msg = messageText.trim();
+  if (!msg) return;
+
+  appendChatMessage("user", escapeHtml(msg));
+  state.chatHistory.push({ role: "user", content: msg });
+  els.chatInput.value = "";
+  els.chatSendBtn.disabled = true;
+
+  const loadingBubble = appendChatMessage(
+    "assistant",
+    `<span class="font-mono theme-text-muted animate-pulse">Searching Hacker News & thinking with ${escapeHtml(state.ollama.model)}...</span>`
+  );
+
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: msg,
+        history: state.chatHistory.slice(-6),
+        model: state.ollama.model,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+    state.chatHistory.push({ role: "assistant", content: data.reply || "" });
+    loadingBubble.innerHTML = renderChatReply(data);
+    loadingBubble.querySelectorAll(".chat-open-comments").forEach((btn) => {
+      btn.addEventListener("click", () => openCommentDrawer(Number(btn.dataset.chatComments), false));
+    });
+  } catch (err) {
+    loadingBubble.innerHTML = `<p class="text-red-500">${escapeHtml(err.message)}</p>`;
+  } finally {
+    els.chatSendBtn.disabled = !(state.ollama.available && state.ollama.model_installed);
+    els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+  }
+}
+
 els.themeSelect.addEventListener("change", (e) => applyTheme(e.target.value));
+els.chatToggleBtn.addEventListener("click", () => toggleChatPanel());
+els.chatCloseBtn.addEventListener("click", () => toggleChatPanel(false));
+els.chatClearBtn.addEventListener("click", () => {
+  state.chatHistory = [];
+  const firstChild = els.chatMessages.firstElementChild;
+  els.chatMessages.innerHTML = "";
+  if (firstChild) els.chatMessages.appendChild(firstChild);
+});
+els.chatForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  sendChatMessage(els.chatInput.value);
+});
+document.querySelectorAll(".chat-suggestion").forEach((btn) => {
+  btn.addEventListener("click", () => sendChatMessage(btn.dataset.chatPrompt));
+});
 els.refreshBtn.addEventListener("click", () => fetchStories(true));
 els.generateBriefingBtn.addEventListener("click", () => generateDailyBriefing(false));
 els.toggleBriefingBtn.addEventListener("click", () => setBriefingExpanded(!state.briefingExpanded));

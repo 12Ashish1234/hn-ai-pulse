@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.cache import PulseCache
+from app.chat_client import run_hn_chat
 from app.classifier import classify_and_rank_story, process_stories
 from app.config import CACHE_TTL_SECONDS, DB_PATH, OLLAMA_BASE_URL, OLLAMA_MODEL
 from app.hn_client import fetch_story_comments, fetch_top_and_best_stories
@@ -71,6 +72,17 @@ class SummarizeRequest(BaseModel):
     mode: Literal["briefing", "thread"]
     story_id: int | None = None
     refresh: bool = False
+    model: str | None = None
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    message: str
+    history: list[ChatMessage] = []
     model: str | None = None
 
 
@@ -418,6 +430,31 @@ async def summarize_stream(req: SummarizeRequest) -> StreamingResponse:
             yield f"data: {json.dumps({'error': _format_ollama_error(exc), 'done': True})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+@app.post("/api/chat")
+async def chat_with_hn(req: ChatRequest) -> dict[str, Any]:
+    """Search Hacker News stories and answer the user's query using Ollama."""
+    user_msg = req.message.strip()
+    if not user_msg:
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+
+    active_model = _resolve_model(req.model)
+    status = await check_ollama_status(base_url=OLLAMA_BASE_URL, model=active_model)
+    if not status["available"]:
+        raise HTTPException(status_code=503, detail=status["reason"] or "Ollama is unavailable")
+
+    stories, _, _ = await _get_or_fetch_stories(refresh=False)
+    try:
+        return await run_hn_chat(
+            message=user_msg,
+            cached_stories=stories,
+            history=[m.model_dump() for m in req.history],
+            base_url=OLLAMA_BASE_URL,
+            model=active_model,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=_format_ollama_error(exc)) from exc
 
 
 if STATIC_DIR.exists():
