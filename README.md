@@ -50,6 +50,24 @@ HN AI Pulse fetches top and best stories from the official Hacker News API, clas
 
 ---
 
+## Run Automatically at Login (macOS LaunchAgent)
+
+To run HN AI Pulse in the background automatically whenever you log in on macOS:
+
+```bash
+./scripts/login-item.sh install
+```
+
+Manage the login service anytime:
+```bash
+./scripts/login-item.sh status     # Check service status
+./scripts/login-item.sh uninstall  # Stop and remove the login item
+```
+
+Once installed, the app stays available at `http://localhost:8000` (logs in `/tmp/hn-ai-pulse.log`).
+
+---
+
 ## Installing Ollama & Downloading Models (Optional)
 
 HN AI Pulse works without Ollama, but installing Ollama unlocks the **Daily AI Briefing**, **Streaming Thread TL;DR**, **AI Card Previews**, and **Ask Pulse AI** chat.
