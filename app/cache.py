@@ -78,6 +78,17 @@ class PulseCache:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS story_snapshots (
+                    story_id INTEGER PRIMARY KEY,
+                    first_seen_at REAL NOT NULL,
+                    first_score INTEGER NOT NULL,
+                    last_seen_at REAL NOT NULL,
+                    last_score INTEGER NOT NULL
+                )
+                """
+            )
             conn.commit()
 
     def get(self, key: str, ttl_override: int | None = None) -> tuple[Any | None, float | None]:
@@ -275,3 +286,87 @@ class PulseCache:
             return [int(r["story_id"]) for r in rows]
         except sqlite3.OperationalError:
             return []
+
+    # --- Story Snapshots (Velocity & First-Seen) ---
+    def record_story_snapshots(
+        self, stories: list[dict[str, Any]], now: float | None = None
+    ) -> dict[int, dict[str, Any]]:
+        """Persist first_seen/score snapshots and return metadata keyed by story_id."""
+        ts = time.time() if now is None else now
+        ids = [int(s["id"]) for s in stories if s.get("id") is not None]
+        if not ids:
+            return {}
+
+        existing = self.get_story_snapshots(ids)
+        to_upsert: list[tuple[int, float, int, float, int]] = []
+        result: dict[int, dict[str, Any]] = {}
+
+        for s in stories:
+            if s.get("id") is None:
+                continue
+            sid = int(s["id"])
+            score = int(s.get("score") or 0)
+            prev = existing.get(sid)
+            if prev is None:
+                snap = {
+                    "first_seen_at": ts,
+                    "first_score": score,
+                    "last_seen_at": ts,
+                    "last_score": score,
+                }
+            else:
+                snap = {
+                    "first_seen_at": prev["first_seen_at"],
+                    "first_score": prev["first_score"],
+                    "last_seen_at": ts,
+                    "last_score": score,
+                }
+            to_upsert.append(
+                (
+                    sid,
+                    snap["first_seen_at"],
+                    int(snap["first_score"]),
+                    snap["last_seen_at"],
+                    int(snap["last_score"]),
+                )
+            )
+            result[sid] = snap
+
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO story_snapshots (story_id, first_seen_at, first_score, last_seen_at, last_score)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(story_id) DO UPDATE SET
+                    last_seen_at = excluded.last_seen_at,
+                    last_score = excluded.last_score
+                """,
+                to_upsert,
+            )
+            conn.commit()
+        return result
+
+    def get_story_snapshots(self, story_ids: list[int] | None = None) -> dict[int, dict[str, Any]]:
+        """Fetch stored snapshot rows for story_ids (or all rows if None)."""
+        with self._connect() as conn:
+            if story_ids is None:
+                rows = conn.execute(
+                    "SELECT story_id, first_seen_at, first_score, last_seen_at, last_score FROM story_snapshots"
+                ).fetchall()
+            elif not story_ids:
+                return {}
+            else:
+                placeholders = ",".join("?" for _ in story_ids)
+                rows = conn.execute(
+                    f"SELECT story_id, first_seen_at, first_score, last_seen_at, last_score FROM story_snapshots WHERE story_id IN ({placeholders})",
+                    story_ids,
+                ).fetchall()
+        return {
+            int(r["story_id"]): {
+                "first_seen_at": float(r["first_seen_at"]),
+                "first_score": int(r["first_score"]),
+                "last_seen_at": float(r["last_seen_at"]),
+                "last_score": int(r["last_score"]),
+            }
+            for r in rows
+        }

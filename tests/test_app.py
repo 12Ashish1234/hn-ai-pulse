@@ -5,11 +5,13 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agy_client import _build_print_args, _parse_models_output, _parse_usage_json
 from app.cache import PulseCache
-from app.classifier import classify_and_rank_story, process_stories
-from app.main import app
+from app.classifier import classify_and_rank_story, detect_content_type, process_stories
+from app.main import _compute_velocity, app
 from app.ollama_client import summarize_daily_briefing
 from app.preview_client import _is_safe_public_url, extract_article_snippet
+from app.reader_client import extract_readable_article
 
 
 def test_classifier_categorizes_and_ranks_ai_stories():
@@ -350,3 +352,256 @@ def test_sqlite_wal_and_fts5_search(tmp_path: Path):
     assert c.search_stories_fts("apple mlx") == [502]
     assert isinstance(c.search_stories_fts("c++"), list)
     assert c.search_stories_fts("nonexistentxyz") == []
+
+
+def test_detect_content_type_badges():
+    assert detect_content_type("Attention Is All You Need", "https://arxiv.org/abs/1706.03762") == "Paper"
+    assert detect_content_type("Daily Papers", "https://huggingface.co/papers/2501.00001") == "Paper"
+    assert detect_content_type("Fast inference engine", "https://github.com/org/repo") == "Repo"
+    assert detect_content_type("Show HN: My local reader", "https://example.com/reader") == "Show HN"
+    assert detect_content_type("Ask HN: Best local LLM?", None) == "Ask HN"
+    assert detect_content_type("CUDA deep dive", "https://www.youtube.com/watch?v=abc") == "Video"
+    assert detect_content_type("Systems design report [pdf]", "https://example.com/report") == "PDF"
+    assert detect_content_type("Tech essay", "https://blog.example.com/essay") == "Article"
+
+
+def test_story_snapshots_velocity_and_filters(tmp_path: Path):
+    test_cache = PulseCache(db_path=tmp_path / "vel.db", ttl_seconds=900)
+    t0 = 1700000000.0
+    test_cache.record_story_snapshots([{"id": 601, "score": 100}], now=t0)
+    snaps = test_cache.record_story_snapshots([{"id": 601, "score": 160}], now=t0 + 3600.0)
+    assert snaps[601]["first_seen_at"] == t0
+    assert snaps[601]["first_score"] == 100
+    assert snaps[601]["last_score"] == 160
+
+    pts_hr, is_rising, delta, first_seen = _compute_velocity(
+        {"id": 601, "score": 160, "time": int(t0)}, snaps[601], now=t0 + 3600.0
+    )
+    assert pts_hr == 60
+    assert is_rising is True
+    assert delta == 60
+    assert first_seen == t0
+
+    sample_items = [
+        {
+            "id": 601,
+            "title": "New transformer paper",
+            "url": "https://arxiv.org/abs/2601.0001",
+            "score": 160,
+            "descendants": 40,
+            "time": int(t0),
+            "by": "researcher",
+        },
+        {
+            "id": 602,
+            "title": "Show HN: Minimal LLM proxy",
+            "url": "https://github.com/dev/llm-proxy",
+            "score": 90,
+            "descendants": 20,
+            "time": int(t0 + 100),
+            "by": "builder",
+        },
+    ]
+    with (
+        patch("app.main.cache", test_cache),
+        patch("app.main.fetch_top_and_best_stories", new=AsyncMock(return_value=sample_items)),
+    ):
+        client = TestClient(app)
+        all_resp = client.get("/api/stories?category=All+Tech").json()
+        assert all_resp["content_type_counts"]["Paper"] == 1
+        assert all_resp["content_type_counts"]["Show HN"] == 1
+        assert all_resp["unread_count"] == 2
+
+        papers = client.get("/api/stories?category=All+Tech&content_type=Paper").json()
+        assert papers["total"] == 1
+        assert papers["stories"][0]["id"] == 601
+
+        assert client.post("/api/read/601").status_code == 200
+        unread = client.get("/api/stories?category=All+Tech&unread_only=true").json()
+        assert unread["total"] == 1
+        assert unread["stories"][0]["id"] == 602
+        assert unread["unread_count"] == 1
+
+
+def test_readable_article_extraction_and_endpoints(tmp_path: Path):
+    html_doc = """
+    <html>
+      <head>
+        <meta name="author" content="Jane Doe" />
+        <style>.hidden { display: none; }</style>
+      </head>
+      <body>
+        <nav><p>Ignore this navigation bar text completely.</p></nav>
+        <main>
+          <article>
+            <h1>Understanding Fast KV Caching</h1>
+            <p>Modern LLM inference engines spend significant memory bandwidth moving key-value caches during decoding.</p>
+            <p>By quantizing and paging cache blocks, serving systems cut latency while doubling batch throughput.</p>
+            <blockquote>Memory bandwidth, not raw FLOPS, dictates token generation speed on most workloads.</blockquote>
+          </article>
+        </main>
+        <footer><p>Copyright footer text that should never appear in reader mode.</p></footer>
+      </body>
+    </html>
+    """
+    extracted = extract_readable_article(html_doc)
+    assert extracted["byline"] == "Jane Doe"
+    assert extracted["word_count"] > 20
+    assert extracted["reading_time_min"] >= 1
+    combined = " ".join(b["text"] for b in extracted["blocks"])
+    assert "key-value caches" in combined
+    assert "navigation bar" not in combined
+    assert "Copyright footer" not in combined
+
+    sample_items = [
+        {
+            "id": 701,
+            "title": "Understanding Fast KV Caching",
+            "url": "https://blog.example.com/kv-cache",
+            "score": 220,
+            "descendants": 55,
+            "time": 1700000500,
+            "by": "jane",
+        },
+        {
+            "id": 702,
+            "title": "CUDA Optimization Talk",
+            "url": "https://www.youtube.com/watch?v=12345",
+            "score": 140,
+            "descendants": 18,
+            "time": 1700000400,
+            "by": "gpu_dev",
+        },
+    ]
+    with (
+        patch("app.main.cache", PulseCache(db_path=tmp_path / "reader.db", ttl_seconds=900)),
+        patch("app.main.fetch_top_and_best_stories", new=AsyncMock(return_value=sample_items)),
+        patch("app.reader_client._safe_get_html", new=AsyncMock(return_value=(html_doc, None))),
+        patch(
+            "app.main.check_ollama_status",
+            new=AsyncMock(return_value={"available": True, "model": "gemma4:e2b", "model_installed": True}),
+        ),
+        patch(
+            "app.reader_client.generate_with_ollama",
+            new=AsyncMock(return_value="KV caching stores prior attention values to speed up generation."),
+        ),
+    ):
+        client = TestClient(app)
+        art_resp = client.get("/api/item/701/article")
+        assert art_resp.status_code == 200
+        art = art_resp.json()
+        assert art["source"] == "article"
+        assert art["byline"] == "Jane Doe"
+        assert len(art["blocks"]) >= 3
+
+        exp_resp = client.post("/api/item/701/article/explain", json={"mode": "simple"})
+        assert exp_resp.status_code == 200
+        assert "KV caching" in exp_resp.json()["analysis"]
+
+        vid_resp = client.get("/api/item/702/article")
+        assert vid_resp.status_code == 200
+        assert vid_resp.json()["source"] == "unsupported"
+
+
+def test_agy_parsers_and_security_flags():
+    models_out = """
+    gemini-4-hydrogen-low     Gemini Hydrogen (Low)
+    gemini-4-hydrogen-medium  Gemini Hydrogen (Medium)
+    gemini-helium-high        Gemini Helium (High)
+    """
+    assert _parse_models_output(models_out) == [
+        "gemini-4-hydrogen-low",
+        "gemini-4-hydrogen-medium",
+        "gemini-helium-high",
+    ]
+
+    usage_json = json.dumps(
+        {
+            "status": "SUCCESS",
+            "command": {
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"window": "weekly", "remaining_fraction": 0.9367, "reset_time": "2026-12-26T15:51:11Z"},
+                                {"window": "5h", "remaining_fraction": 0.8777, "reset_time": "2026-12-22T22:53:46Z"},
+                            ],
+                        }
+                    ]
+                }
+            },
+        }
+    )
+    quota = _parse_usage_json(usage_json)
+    assert quota is not None
+    assert quota["weekly_pct"] == 94
+    assert quota["five_hour_pct"] == 88
+
+    args = _build_print_args("hello", "gemini-4-hydrogen-low", "json", 60, json_schema='{"type":"object"}')
+    assert "--dangerously-skip-permissions" not in args
+    assert "--sandbox" in args
+    assert "--disable-slash-commands" in args
+    assert "--settings" in args
+    assert '{"toolPermission":"strict"}' in args
+    assert "--json-schema" in args
+
+
+def test_hybrid_provider_agy_endpoints(tmp_path: Path):
+    sample_items = [
+        {
+            "id": 801,
+            "title": "FlashAttention-4 kernel benchmarks on H100",
+            "url": "https://arxiv.org/abs/2602.0001",
+            "score": 410,
+            "descendants": 95,
+            "time": 1700000500,
+            "by": "cuda_dev",
+        }
+    ]
+    agy_status_payload = {
+        "provider": "agy",
+        "available": True,
+        "model": "gemini-4-hydrogen-low",
+        "model_installed": True,
+        "installed_models": ["gemini-4-hydrogen-low", "gemini-helium-medium"],
+        "quota": {"weekly_pct": 94, "five_hour_pct": 88},
+        "reason": None,
+    }
+    mock_briefing_json = json.dumps(
+        {"items": [{"index": 1, "takeaway": "Major bandwidth gains on H100 GPUs."}]}
+    )
+
+    with (
+        patch("app.main.cache", PulseCache(db_path=tmp_path / "hybrid.db", ttl_seconds=900)),
+        patch("app.main.fetch_top_and_best_stories", new=AsyncMock(return_value=sample_items)),
+        patch("app.llm_provider.check_agy_status", new=AsyncMock(return_value=agy_status_payload)),
+        patch("app.llm_provider.generate_with_agy", new=AsyncMock(return_value=mock_briefing_json)),
+        patch("app.llm_provider.search_hn_algolia", new=AsyncMock(return_value=[])),
+    ):
+        client = TestClient(app)
+
+        status_resp = client.get("/api/llm/status?provider=agy")
+        assert status_resp.status_code == 200
+        status_data = status_resp.json()
+        assert status_data["provider"] == "agy"
+        assert status_data["quota"]["five_hour_pct"] == 88
+
+        brief_resp = client.post(
+            "/api/summarize",
+            json={"mode": "briefing", "provider": "agy", "model": "gemini-4-hydrogen-low"},
+        )
+        assert brief_resp.status_code == 200
+        brief_data = brief_resp.json()
+        assert brief_data["provider"] == "agy"
+        assert brief_data["items"][0]["takeaway"] == "Major bandwidth gains on H100 GPUs."
+
+        chat_resp = client.post(
+            "/api/chat",
+            json={"message": "Find FlashAttention benchmarks", "provider": "agy"},
+        )
+        assert chat_resp.status_code == 200
+        chat_data = chat_resp.json()
+        assert chat_data["provider"] == "agy"
+        assert len(chat_data["stories"]) == 1
+        assert chat_data["stories"][0]["id"] == 801

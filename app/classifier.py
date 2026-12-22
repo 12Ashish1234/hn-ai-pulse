@@ -134,6 +134,47 @@ AI_DOMAINS = {
 }
 
 
+CONTENT_TYPES = [
+    "Paper",
+    "Repo",
+    "Show HN",
+    "Ask HN",
+    "Video",
+    "PDF",
+    "Article",
+]
+
+PAPER_DOMAINS = {
+    "arxiv.org",
+    "openreview.net",
+    "semanticscholar.org",
+    "aclanthology.org",
+    "biorxiv.org",
+    "medrxiv.org",
+    "nature.com",
+    "science.org",
+    "distill.pub",
+    "transformer-circuits.pub",
+}
+
+REPO_DOMAINS = {
+    "github.com",
+    "gitlab.com",
+    "codeberg.org",
+    "pypi.org",
+    "crates.io",
+    "npmjs.com",
+    "huggingface.co",
+}
+
+VIDEO_DOMAINS = {
+    "youtube.com",
+    "youtu.be",
+    "vimeo.com",
+    "twitch.tv",
+}
+
+
 def extract_domain(url: str | None) -> str:
     if not url:
         return "news.ycombinator.com"
@@ -142,6 +183,33 @@ def extract_domain(url: str | None) -> str:
         return netloc.removeprefix("www.") or "news.ycombinator.com"
     except ValueError:
         return "news.ycombinator.com"
+
+
+def detect_content_type(title: str, url: str | None, domain: str | None = None) -> str:
+    """Infer a concise HN content-type label (Paper, Repo, Show HN, Ask HN, Video, PDF, Article)."""
+    lower_title = (title or "").strip().lower()
+    if lower_title.startswith("show hn"):
+        return "Show HN"
+    if lower_title.startswith("ask hn"):
+        return "Ask HN"
+
+    dom = (domain or extract_domain(url)).lower()
+    path = ""
+    if url:
+        try:
+            path = urlparse(url).path.lower()
+        except ValueError:
+            path = ""
+
+    if dom in PAPER_DOMAINS or (dom == "huggingface.co" and path.startswith("/papers")):
+        return "Paper"
+    if dom in REPO_DOMAINS:
+        return "Repo"
+    if dom in VIDEO_DOMAINS or "[video]" in lower_title:
+        return "Video"
+    if path.endswith(".pdf") or "[pdf]" in lower_title:
+        return "PDF"
+    return "Article"
 
 
 def _match_keyword(text: str, keyword: str) -> bool:
@@ -191,6 +259,8 @@ def classify_and_rank_story(item: dict[str, Any]) -> dict[str, Any]:
     engagement = math.log1p(max(hn_score, 0)) * 2.2 + math.log1p(max(descendants, 0)) * 1.1
     pulse_rank = round(keyword_weight * 3.0 + engagement, 2)
 
+    content_type = detect_content_type(title, url, domain)
+
     return {
         "id": item.get("id"),
         "title": title,
@@ -203,6 +273,7 @@ def classify_and_rank_story(item: dict[str, Any]) -> dict[str, Any]:
         "time": int(item.get("time") or 0),
         "text": item.get("text") or "",
         "category": primary_category,
+        "content_type": content_type,
         "matched_categories": list(category_scores.keys()),
         "matched_keywords": matched_keywords[:6],
         "is_ai_related": is_ai_related,

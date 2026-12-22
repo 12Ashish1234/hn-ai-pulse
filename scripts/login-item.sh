@@ -45,10 +45,18 @@ case "$1" in
   </array>
   <key>EnvironmentVariables</key>
   <dict>
+    <key>LLM_PROVIDER</key>
+    <string>${LLM_PROVIDER:-ollama}</string>
     <key>OLLAMA_MODEL</key>
     <string>${OLLAMA_MODEL:-gemma4:e2b}</string>
     <key>OLLAMA_BASE_URL</key>
     <string>${OLLAMA_BASE_URL:-http://localhost:11434}</string>
+    <key>AGY_BIN</key>
+    <string>${AGY_BIN:-${HOME}/.local/bin/agy}</string>
+    <key>AGY_MODEL</key>
+    <string>${AGY_MODEL:-gemini-4-hydrogen-low}</string>
+    <key>PATH</key>
+    <string>${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
