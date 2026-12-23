@@ -6,9 +6,10 @@
   <title>HN AI Pulse — Local-First AI & Systems Briefing</title>
   <script>
     (function () {
-      const lightThemes = new Set(["light", "solarized-light"]);
+      const lightThemes = new Set(["light", "solarized-light", "daybreak"]);
       let saved = localStorage.getItem("hn-pulse-theme") || "obsidian";
       if (saved === "dark") saved = "obsidian";
+      if (saved === "neural") saved = "tokenflow";
       document.documentElement.setAttribute("data-theme", saved);
       document.documentElement.classList.toggle("dark", !lightThemes.has(saved));
     })();
@@ -16,55 +17,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/dist/tailwind.css?v=11" />
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/dist/tailwind.css?v=16" />
+  <link rel="stylesheet" href="/static/styles.css?v=16" />
 </head>
 <body class="theme-page font-sans antialiased min-h-screen transition-colors duration-150">
-  <!-- Animated Aurora Background -->
-  <div id="auroraBackdrop" aria-hidden="true">
-    <div class="aurora-grid"></div>
-    <div class="aurora-particles"></div>
-    <div class="aurora-orb aurora-orb-1"></div>
-    <div class="aurora-orb aurora-orb-2"></div>
-    <div class="aurora-orb aurora-orb-3"></div>
-    <div class="aurora-beam aurora-beam-1"></div>
-    <div class="aurora-beam aurora-beam-2"></div>
-  </div>
-
-  <!-- Animated Matrix Rain Background -->
-  <div id="matrixBackdrop" class="motion-backdrop" aria-hidden="true">
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-stream"></div>
-    <div class="matrix-scanline"></div>
-  </div>
-
-  <!-- Animated Synthwave 3D Grid Background -->
-  <div id="synthwaveBackdrop" class="motion-backdrop" aria-hidden="true">
-    <div class="synth-sun"></div>
-    <div class="synth-horizon">
-      <div class="synth-grid-floor"></div>
-    </div>
-  </div>
-
-  <!-- Animated Deep Sea Bioluminescent Background -->
-  <div id="deepSeaBackdrop" class="motion-backdrop" aria-hidden="true">
-    <div class="sea-wave sea-wave-1"></div>
-    <div class="sea-wave sea-wave-2"></div>
-    <div class="sea-bubble"></div>
-    <div class="sea-bubble"></div>
-    <div class="sea-bubble"></div>
-    <div class="sea-bubble"></div>
-    <div class="sea-bubble"></div>
-    <div class="sea-bubble"></div>
-  </div>
+  <!-- GPU-Accelerated Canvas Motion Backdrop (active on motion themes) -->
+  <canvas id="motionCanvas" aria-hidden="true"></canvas>
   <!-- Top Navigation -->
   <header class="sticky top-0 z-30 border-b theme-header backdrop-blur-md">
     <!-- Primary Bar: Brand + Search + Theme + Refresh -->
@@ -105,6 +63,8 @@
           >
             <option value="obsidian">Obsidian</option>
             <option value="light">Light Paper</option>
+            <option value="daybreak">Daybreak ✨</option>
+            <option value="tokenflow">Token Stream ✨</option>
             <option value="aurora">Aurora ✨</option>
             <option value="matrix">Matrix ✨</option>
             <option value="synthwave">Synthwave ✨</option>
@@ -517,6 +477,6 @@
   <!-- Toast Container -->
   <div id="toastContainer" aria-live="polite" class="fixed bottom-5 left-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <script type="module" src="/static/js/main.js?v=11"></script>
+  <script type="module" src="/static/js/main.js?v=16"></script>
 </body>
 </html>
