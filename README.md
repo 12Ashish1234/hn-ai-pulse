@@ -6,6 +6,22 @@ HN AI Pulse fetches top and best stories from the official Hacker News API, clas
 
 ---
 
+## Demo & Screenshots
+
+### Thor Motion Theme (Live Recording)
+
+![HN AI Pulse — Thor Motion Theme Demo](docs/screenshots/demo.gif)
+
+*Animated preview of the **Thor ✨** motion theme with live traced lightning, Stormbreaker arcs, and translucent glass cards (converted from the screen recording as an 8s loop so it plays inline on GitHub).*
+
+### Theme Showcase
+
+| Obsidian (Dark) | Light Paper (Light) |
+| --- | --- |
+| ![HN AI Pulse — Obsidian dark theme](docs/screenshots/obsidian.jpg) | ![HN AI Pulse — Light Paper theme](docs/screenshots/light-paper.jpg) |
+
+---
+
 ## Features
 
 - **Smart AI & Systems Curation:** Fetches `/v0/topstories.json` and `/v0/beststories.json` asynchronously via a shared `httpx` connection pool, classifying stories into **AI & LLMs**, **Agents & Tooling**, **Open Weights**, **Infra & Hardware**, and **All Tech**.
@@ -20,7 +36,7 @@ HN AI Pulse fetches top and best stories from the official Hacker News API, clas
 - **Ask Pulse AI Side Chat:** Floating search assistant that turns natural-language queries into live Hacker News searches (local cache + HN Algolia Search API) and returns concise summaries with clickable story cards.
 - **Hybrid AI Provider Switcher (Ollama + Antigravity CLI):** Two-row modern header with a segmented **Ollama | Antigravity** toggle, clean model labels (e.g. `Hydrogen · Low`), and live `5h` / `Weekly` quota progress bars when using Antigravity.
 - **Bookmarks & Keyboard Navigation:** Save stories (`★ Saved`), export bookmarks to Markdown, track read state, and navigate with `j`/`k`, `Enter` (brief), `o` (open), `c` (comments), `r` (reader mode), `t` (TL;DR), `b` (bookmark), `/` (search), and `Esc`.
-- **15 Themes (Including 6 Scroll-Smooth Canvas Motion Themes):** 9 static palettes (Obsidian, Light Paper, Techno, Neon, Solarized Dark/Light, Nord, Dracula, Gruvbox) plus 6 hardware-accelerated HTML5 `<canvas>` motion themes with subtle scroll parallax: **Daybreak ✨** (light), **Token Stream ✨** (AI), **Aurora ✨**, **Matrix ✨**, **Synthwave ✨**, and **Deep Sea ✨**. Automatically pauses on static themes, hidden tabs, and `prefers-reduced-motion`.
+- **17 Themes (Including 8 Scroll-Smooth Canvas Motion Themes):** 9 static palettes (Obsidian, Light Paper, Techno, Neon, Solarized Dark/Light, Nord, Dracula, Gruvbox) plus 8 hardware-accelerated HTML5 `<canvas>` motion themes with subtle scroll parallax: **Daybreak ✨** (light), **Token Stream ✨** (AI), **Doomsday ✨** (Doctor Doom artwork with hand-anchored emerald magic), **Thor ✨** (Thor artwork with live traced lightning, Stormbreaker arcs & storm rain), **Aurora ✨**, **Matrix ✨**, **Synthwave ✨**, and **Deep Sea ✨**. Automatically pauses on static themes, hidden tabs, and `prefers-reduced-motion`.
 - **Graceful Degradation:** Works cleanly even if neither AI backend is available—AI controls disable with helpful tooltips while browsing, Reader Mode, search, bookmarks, and comments remain fully functional.
 
 ---
