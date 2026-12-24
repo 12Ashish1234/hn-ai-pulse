@@ -11,12 +11,56 @@ from app.ollama_client import generate_with_ollama
 
 HN_ALGOLIA_SEARCH_URL = "https://hn.algolia.com/api/v1/search"
 _STOP_WORDS = {
-    "a", "an", "and", "are", "about", "any", "articles", "can", "could", "do",
-    "find", "for", "from", "give", "hacker", "hackernews", "have", "hn", "i",
-    "in", "is", "it", "me", "more", "news", "of", "on", "or", "page", "please",
-    "posts", "recent", "related", "search", "show", "some", "stories", "tell",
-    "that", "the", "there", "these", "this", "to", "top", "want", "what", "which",
-    "with", "you",
+    "a",
+    "an",
+    "and",
+    "are",
+    "about",
+    "any",
+    "articles",
+    "can",
+    "could",
+    "do",
+    "find",
+    "for",
+    "from",
+    "give",
+    "hacker",
+    "hackernews",
+    "have",
+    "hn",
+    "i",
+    "in",
+    "is",
+    "it",
+    "me",
+    "more",
+    "news",
+    "of",
+    "on",
+    "or",
+    "page",
+    "please",
+    "posts",
+    "recent",
+    "related",
+    "search",
+    "show",
+    "some",
+    "stories",
+    "tell",
+    "that",
+    "the",
+    "there",
+    "these",
+    "this",
+    "to",
+    "top",
+    "want",
+    "what",
+    "which",
+    "with",
+    "you",
 }
 
 
@@ -112,7 +156,9 @@ async def search_hn_algolia(
 _BROAD_TERMS = {"ai", "llm", "llms", "ml", "tech", "model", "models"}
 
 
-def search_cached_stories(stories: list[dict[str, Any]], queries: list[str], limit: int = 4) -> list[dict[str, Any]]:
+def search_cached_stories(
+    stories: list[dict[str, Any]], queries: list[str], limit: int = 4
+) -> list[dict[str, Any]]:
     """Score and return matching stories from the cached /v0/ stories feed."""
     terms: list[str] = []
     for q in queries:
@@ -159,9 +205,7 @@ async def run_hn_chat(
     http_client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Search HN (cached /v0/ feed + HN Search API) and synthesize a grounded answer via Ollama."""
-    queries = await extract_search_queries(
-        message, base_url=base_url, model=model, http_client=http_client
-    )
+    queries = await extract_search_queries(message, base_url=base_url, model=model, http_client=http_client)
 
     local_matches = search_cached_stories(cached_stories, queries, limit=4)
     algolia_batches = []
@@ -184,9 +228,7 @@ async def run_hn_chat(
     else:
         lines = []
         for idx, s in enumerate(merged, 1):
-            lines.append(
-                f"{idx}. {s['title']} ({s['domain']}, {s['score']} pts)"
-            )
+            lines.append(f"{idx}. {s['title']} ({s['domain']}, {s['score']} pts)")
         context_text = "\n".join(lines)
 
     history_lines = []

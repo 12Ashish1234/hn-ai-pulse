@@ -1,5 +1,11 @@
 # HN AI Pulse
 
+[![CI](https://github.com/12Ashish1234/hn-ai-pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/12Ashish1234/hn-ai-pulse/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/12Ashish1234/hn-ai-pulse/actions/workflows/codeql.yml/badge.svg)](https://github.com/12Ashish1234/hn-ai-pulse/actions/workflows/codeql.yml)
+[![Secret Scan](https://github.com/12Ashish1234/hn-ai-pulse/actions/workflows/gitleaks.yml/badge.svg)](https://github.com/12Ashish1234/hn-ai-pulse/actions/workflows/gitleaks.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+
 A local-first Hacker News reader and AI/Systems engineering briefing app built with **FastAPI**, **SQLite (WAL + FTS5)**, **compiled Tailwind CSS**, and a hybrid AI backend supporting both **Ollama** (local) and the **Antigravity CLI (`agy`)**.
 
 HN AI Pulse fetches top and best stories from the official Hacker News API, classifies and ranks AI/ML/Systems stories, caches everything locally for instant reloads, and pairs with local or Pro-tier AI models for daily briefings, streaming thread TL;DRs, in-app Reader Mode insights, article previews, and a conversational HN search assistant.
@@ -170,14 +176,22 @@ All settings can be overridden via environment variables:
 ## Development & Testing
 
 ```bash
-# Run unit & API tests
-uv run pytest -v
+# Run unit & API tests with coverage
+uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=55
 
-# Lint & type-check backend
+# Lint (includes S security rules), format check & type-check backend
 uv run ruff check app tests
+uv run ruff format --check app tests
 uv run mypy app
 
-# Rebuild compiled Tailwind CSS (only needed if editing HTML/JS classes)
+# Check frontend build, JS syntax & ?v=N cache-busting alignment
 npm install
 npm run build:css
+python3 scripts/check_static_versions.py
+
+# Check shell scripts
+bash -n run.sh scripts/login-item.sh
+
+# Optional: install local pre-commit hooks
+uvx pre-commit install
 ```

@@ -91,7 +91,13 @@ async def add_security_headers_and_log(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     if request.url.path.startswith("/api/"):
-        logger.info("%s %s status=%s duration_ms=%s", request.method, request.url.path, response.status_code, duration_ms)
+        logger.info(
+            "%s %s status=%s duration_ms=%s",
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration_ms,
+        )
     return response
 
 
@@ -209,9 +215,7 @@ def _resolve_provider_and_model(
     requested_provider: ProviderName | None,
     requested_model: str | None,
 ) -> tuple[ProviderName, str]:
-    provider: ProviderName = requested_provider or (
-        "agy" if DEFAULT_LLM_PROVIDER == "agy" else "ollama"
-    )
+    provider: ProviderName = requested_provider or ("agy" if DEFAULT_LLM_PROVIDER == "agy" else "ollama")
     default_model = AGY_MODEL if provider == "agy" else OLLAMA_MODEL
     model = (requested_model or "").strip() or default_model
     return provider, model
@@ -507,9 +511,7 @@ async def _check_active_status(
     refresh: bool = False,
 ) -> dict[str, Any]:
     if provider == "ollama":
-        status = await check_ollama_status(
-            base_url=OLLAMA_BASE_URL, model=model, http_client=http_client
-        )
+        status = await check_ollama_status(base_url=OLLAMA_BASE_URL, model=model, http_client=http_client)
         return {"provider": "ollama", "quota": None, **status}
     return await check_provider_status(provider, model=model, http_client=http_client, refresh=refresh)
 
@@ -644,8 +646,10 @@ async def summarize_stream(req: SummarizeRequest) -> StreamingResponse:
     if not req.refresh:
         cached, _ = cache.get(cache_key)
         if cached is not None:
+
             async def cached_stream():
                 yield f"data: {json.dumps({'token': cached['summary'], 'done': True, 'provider': provider, 'model': active_model})}\n\n"
+
             return StreamingResponse(cached_stream(), media_type="text/event-stream")
 
     comments_resp = await get_item_comments(req.story_id, refresh=False)

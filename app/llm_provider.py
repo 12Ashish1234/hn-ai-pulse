@@ -54,9 +54,7 @@ async def check_provider_status(
         return await check_agy_status(model=active_model, refresh=refresh)
 
     active_model = (model or "").strip() or OLLAMA_MODEL
-    status = await check_ollama_status(
-        base_url=OLLAMA_BASE_URL, model=active_model, http_client=http_client
-    )
+    status = await check_ollama_status(base_url=OLLAMA_BASE_URL, model=active_model, http_client=http_client)
     return {"provider": "ollama", "quota": None, **status}
 
 
@@ -124,8 +122,7 @@ async def generate_daily_briefing(
     summary_lines: list[str] = []
     for idx, s in enumerate(top_ai, 1):
         takeaway = (
-            takeaways.get(idx)
-            or f"{s.get('category')} story from {s.get('domain')} ({s.get('score')} pts)."
+            takeaways.get(idx) or f"{s.get('category')} story from {s.get('domain')} ({s.get('score')} pts)."
         )
         briefing_items.append(
             {

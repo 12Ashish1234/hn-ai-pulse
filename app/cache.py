@@ -357,8 +357,9 @@ class PulseCache:
                 return {}
             else:
                 placeholders = ",".join("?" for _ in story_ids)
+                # Safe: placeholders only contains literal "?" tokens; story_ids are bound params.
                 rows = conn.execute(
-                    f"SELECT story_id, first_seen_at, first_score, last_seen_at, last_score FROM story_snapshots WHERE story_id IN ({placeholders})",
+                    f"SELECT story_id, first_seen_at, first_score, last_seen_at, last_score FROM story_snapshots WHERE story_id IN ({placeholders})",  # noqa: S608
                     story_ids,
                 ).fetchall()
         return {

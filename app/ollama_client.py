@@ -45,7 +45,9 @@ async def check_ollama_status(
                 "model_installed": model_installed,
                 "installed_models": models,
                 "base_url": base_url,
-                "reason": None if model_installed else f"Model '{model}' not found in Ollama. Run: ollama pull {model}",
+                "reason": None
+                if model_installed
+                else f"Model '{model}' not found in Ollama. Run: ollama pull {model}",
             }
     except (httpx.HTTPError, ValueError) as exc:
         return {
@@ -157,7 +159,9 @@ async def summarize_daily_briefing(
     briefing_items: list[dict[str, Any]] = []
     summary_lines: list[str] = []
     for idx, s in enumerate(top_ai, 1):
-        takeaway = takeaways.get(idx) or f"{s.get('category')} story from {s.get('domain')} ({s.get('score')} pts)."
+        takeaway = (
+            takeaways.get(idx) or f"{s.get('category')} story from {s.get('domain')} ({s.get('score')} pts)."
+        )
         briefing_items.append(
             {
                 "index": idx,
@@ -206,10 +210,7 @@ async def summarize_thread(
         "Synthesize the key community takeaways, technical consensus, and notable skepticism/counterpoints "
         "into 3-5 crisp bullet points (starting with '- '). Be objective and specific."
     )
-    prompt = (
-        f"Story: {story.get('title', 'Untitled')}\n\n"
-        "Top Comments:\n" + "\n\n".join(formatted_comments)
-    )
+    prompt = f"Story: {story.get('title', 'Untitled')}\n\nTop Comments:\n" + "\n\n".join(formatted_comments)
     return await generate_with_ollama(
         prompt=prompt, system=system, base_url=base_url, model=model, http_client=http_client
     )
@@ -243,10 +244,7 @@ async def stream_thread_summary(
         "Synthesize the key community takeaways, technical consensus, and notable skepticism/counterpoints "
         "into 3-5 crisp bullet points (starting with '- '). Be objective and specific."
     )
-    prompt = (
-        f"Story: {story.get('title', 'Untitled')}\n\n"
-        "Top Comments:\n" + "\n\n".join(formatted_comments)
-    )
+    prompt = f"Story: {story.get('title', 'Untitled')}\n\nTop Comments:\n" + "\n\n".join(formatted_comments)
     payload = {
         "model": model,
         "system": system,
