@@ -1,4 +1,4 @@
-const MOTION_THEMES = new Set(["aurora", "daybreak", "tokenflow", "matrix", "synthwave", "deep-sea"]);
+const MOTION_THEMES = new Set(["aurora", "daybreak", "tokenflow", "doom", "thor", "matrix", "synthwave", "deep-sea"]);
 const MATRIX_GLYPHS = "01アイウエオカキクケコサシスセソタチツテトナニヌネノABCDEF";
 const AI_TOKENS = [
   "attn", "∇", "softmax", "q·kᵀ", "kv", "ctx", "embed", "fp8",
@@ -29,7 +29,167 @@ let auroraParticles = [];
 let auroraBeams = [];
 let daybreakParticles = [];
 let daybreakRibbons = [];
+const DOOM_BG_URL = "/static/assets/doom-bg.jpg";
+const DOOM_HAND_U = 0.625;
+const DOOM_HAND_V = 0.775;
+
+const THOR_BG_URL = "/static/assets/thor-bg.jpg";
+const THOR_EYE_L = { u: 0.4901, v: 0.1916 };
+const THOR_EYE_R = { u: 0.5253, v: 0.1963 };
+const THOR_AXE = { u: 0.2096, v: 0.6331 };
+
+// Measured anchor waypoints traced directly along the painted lightning streaks in thor-bg.jpg
+const THOR_BOLTS = [
+  {
+    name: "leftSky",
+    primary: true,
+    jitter: 14,
+    pts: [
+      [0.19, 0.0],
+      [0.22, 0.036],
+      [0.23, 0.072],
+      [0.27, 0.108],
+      [0.275, 0.144],
+      [0.285, 0.18],
+      [0.285, 0.252],
+      [0.305, 0.288],
+      [0.335, 0.324],
+      [0.29, 0.36],
+    ],
+  },
+  {
+    name: "leftForkAxe",
+    primary: true,
+    sparkSource: true,
+    jitter: 11,
+    pts: [
+      [0.29, 0.36],
+      [0.292, 0.426],
+      [0.282, 0.48],
+      [0.282, 0.507],
+      [0.278, 0.561],
+      [0.245, 0.606],
+      [0.217, 0.652],
+      [0.2096, 0.6331],
+    ],
+  },
+  {
+    name: "leftArm",
+    arm: true,
+    sparkSource: true,
+    jitter: 9,
+    pts: [
+      [0.335, 0.324],
+      [0.35, 0.351],
+      [0.345, 0.532],
+      [0.335, 0.604],
+      [0.315, 0.64],
+      [0.27, 0.712],
+      [0.26, 0.784],
+      [0.235, 0.856],
+      [0.235, 0.892],
+    ],
+  },
+  {
+    name: "leftNeckFork",
+    jitter: 8,
+    pts: [
+      [0.335, 0.324],
+      [0.372, 0.292],
+      [0.41, 0.272],
+      [0.435, 0.255],
+    ],
+  },
+  {
+    name: "rightSky",
+    primary: true,
+    jitter: 15,
+    pts: [
+      [0.985, 0.036],
+      [0.975, 0.072],
+      [0.96, 0.108],
+      [0.95, 0.144],
+      [0.935, 0.18],
+      [0.935, 0.216],
+      [0.94, 0.288],
+      [0.94, 0.324],
+      [0.935, 0.35],
+      [0.915, 0.396],
+      [0.905, 0.422],
+    ],
+  },
+  {
+    name: "midRightSky",
+    jitter: 12,
+    pts: [
+      [0.797, 0.215],
+      [0.815, 0.242],
+      [0.807, 0.269],
+      [0.805, 0.296],
+      [0.812, 0.35],
+      [0.78, 0.377],
+      [0.76, 0.404],
+      [0.748, 0.43],
+    ],
+  },
+  {
+    name: "rightArm",
+    arm: true,
+    sparkSource: true,
+    jitter: 10,
+    pts: [
+      [0.65, 0.457],
+      [0.645, 0.565],
+      [0.67, 0.619],
+      [0.703, 0.673],
+      [0.728, 0.726],
+      [0.738, 0.78],
+      [0.745, 0.834],
+      [0.755, 0.888],
+      [0.765, 0.969],
+    ],
+  },
+  {
+    name: "legLeft",
+    arm: true,
+    jitter: 7,
+    pts: [
+      [0.38, 0.82],
+      [0.38, 0.847],
+      [0.38, 0.874],
+      [0.37, 0.901],
+      [0.365, 0.928],
+      [0.36, 0.982],
+    ],
+  },
+  {
+    name: "legRight",
+    arm: true,
+    jitter: 7,
+    pts: [
+      [0.605, 0.855],
+      [0.605, 0.901],
+      [0.608, 0.928],
+      [0.616, 0.965],
+    ],
+  },
+];
+
 let tokenStreams = [];
+let doomEmbers = [];
+let doomHandParticles = [];
+let doomWisps = [];
+let doomImg = null;
+let doomImgLoaded = false;
+let doomImgFailed = false;
+let thorBoltStates = [];
+let thorSparks = [];
+let thorRain = [];
+let thorImg = null;
+let thorImgLoaded = false;
+let thorImgFailed = false;
+let thorStormCooldown = 0.8;
+let thorAmbientFlash = 0;
 let matrixColumns = [];
 let synthStars = [];
 let seaBubbles = [];
@@ -125,10 +285,158 @@ function initTokenflowState() {
   });
 }
 
+function ensureDoomImage() {
+  if (doomImg || doomImgFailed || typeof Image === "undefined") return;
+  doomImg = new Image();
+  doomImg.onload = () => {
+    doomImgLoaded = true;
+    if (activeTheme === "doom") drawFrame(0.008);
+  };
+  doomImg.onerror = () => {
+    doomImgFailed = true;
+  };
+  doomImg.src = DOOM_BG_URL;
+}
+
+function resetDoomHandParticle(p, prewarm = false) {
+  p.maxLife = rand(1.15, 2.55);
+  p.age = prewarm ? rand(0, p.maxLife) : 0;
+  p.ox = rand(-22, 22);
+  p.oy = rand(-10, 10);
+  // Upward-left drift follows the painted emerald energy rising toward Doom's chest
+  p.vx = rand(-52, 22);
+  p.vy = rand(52, 168);
+  p.r = rand(1.1, 3.2);
+  p.swayAmp = rand(10, 34);
+  p.swayFreq = rand(1.8, 3.9);
+  p.phase = rand(0, Math.PI * 2);
+  p.goldTint = Math.random() < 0.14;
+  p.spiralBias = rand(-0.6, 0.35);
+}
+
+function resetDoomWisp(w, prewarm = false) {
+  w.maxLife = rand(1.4, 2.8);
+  w.age = prewarm ? rand(0, w.maxLife) : 0;
+  w.ox = rand(-24, 24);
+  w.oy = rand(-8, 12);
+  w.vx = rand(-38, 12);
+  w.vy = rand(38, 92);
+  w.rStart = rand(16, 28);
+  w.rEnd = rand(46, 86);
+  w.swayAmp = rand(8, 22);
+  w.phase = rand(0, Math.PI * 2);
+  w.alpha = rand(0.07, 0.13);
+}
+
+function initDoomState() {
+  ensureDoomImage();
+
+  // Ambient sparse background specks so the full frame breathes without overpowering cards
+  doomEmbers = Array.from({ length: 28 }, () => {
+    const roll = Math.random();
+    const color = roll < 0.68 ? "34, 197, 94" : roll < 0.88 ? "234, 179, 8" : "203, 213, 225";
+    return {
+      x: rand(0, width),
+      y: rand(0, height),
+      vy: rand(14, 42),
+      vx: rand(-8, 8),
+      r: rand(0.8, 2.1),
+      phase: rand(0, Math.PI * 2),
+      swayAmp: rand(8, 22),
+      color,
+    };
+  });
+
+  // Hand-origin magic sparks & arcane embers
+  doomHandParticles = Array.from({ length: 84 }, () => {
+    const p = {};
+    resetDoomHandParticle(p, true);
+    return p;
+  });
+
+  // Soft curling emerald flame wisps drifting upward from the cupped palm
+  doomWisps = Array.from({ length: 18 }, () => {
+    const w = {};
+    resetDoomWisp(w, true);
+    return w;
+  });
+}
+
+function thorHash(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+function ensureThorImage() {
+  if (thorImg || thorImgFailed || typeof Image === "undefined") return;
+  thorImg = new Image();
+  thorImg.onload = () => {
+    thorImgLoaded = true;
+    if (activeTheme === "thor") drawFrame(0.008);
+  };
+  thorImg.onerror = () => {
+    thorImgFailed = true;
+  };
+  thorImg.src = THOR_BG_URL;
+}
+
+function resetThorSpark(sp, prewarm = false) {
+  const srcBolts = THOR_BOLTS.filter((b) => b.sparkSource);
+  const bolt = srcBolts[Math.floor(Math.random() * srcBolts.length)];
+  const useAxe = Math.random() < 0.24;
+  if (useAxe) {
+    sp.u = THOR_AXE.u + rand(-0.015, 0.02);
+    sp.v = THOR_AXE.v + rand(-0.02, 0.02);
+  } else {
+    const idx = Math.floor(Math.random() * bolt.pts.length);
+    sp.u = bolt.pts[idx][0] + rand(-0.01, 0.01);
+    sp.v = bolt.pts[idx][1] + rand(-0.01, 0.01);
+  }
+  sp.maxLife = rand(0.28, 0.85);
+  sp.age = prewarm ? rand(0, sp.maxLife) : 0;
+  sp.vx = rand(-85, 85);
+  sp.vy = rand(-110, 45);
+  sp.r = rand(0.9, 2.2);
+  sp.white = Math.random() < 0.35;
+}
+
+function initThorState() {
+  ensureThorImage();
+
+  thorBoltStates = THOR_BOLTS.map((b, idx) => ({
+    bolt: b,
+    surge: idx === 0 ? 0.55 : 0,
+    nextStrike: b.primary ? rand(0.5, 2.8) : rand(0.9, 4.2),
+    pulsePos: rand(0, 1),
+    pulseSpeed: b.primary ? rand(0.45, 0.82) : rand(0.35, 0.7),
+    seed: (idx + 1) * 19.37,
+  }));
+
+  thorStormCooldown = rand(1.1, 2.5);
+  thorAmbientFlash = 0;
+
+  thorSparks = Array.from({ length: 48 }, () => {
+    const sp = {};
+    resetThorSpark(sp, true);
+    return sp;
+  });
+
+  thorRain = Array.from({ length: 68 }, () => ({
+    x: rand(-0.15 * width, 1.15 * width),
+    y: rand(-height * 0.1, height),
+    len: rand(24, 58),
+    speed: rand(560, 980),
+    alpha: rand(0.045, 0.13),
+    w: rand(0.6, 1.25),
+  }));
+}
+
 function initStatesForTheme(theme) {
   if (theme === "aurora") initAuroraState();
   else if (theme === "daybreak") initDaybreakState();
   else if (theme === "tokenflow") initTokenflowState();
+  else if (theme === "doom") initDoomState();
+  else if (theme === "thor") initThorState();
   else if (theme === "matrix") initMatrixState();
   else if (theme === "synthwave") initSynthState();
   else if (theme === "deep-sea") initSeaState();
@@ -703,11 +1011,522 @@ function drawTokenflow(dt) {
   ctx.textAlign = "start";
 }
 
+function drawDoom(dt) {
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#020604";
+  ctx.fillRect(0, 0, width, height);
+
+  // Compute exact object-fit: cover geometry so Doom's hand anchor stays pixel-locked
+  let handX = width * DOOM_HAND_U;
+  let handY = height * DOOM_HAND_V;
+  let s = Math.max(0.65, Math.min(1.5, height / 900));
+
+  if (doomImgLoaded && doomImg && doomImg.naturalWidth > 0) {
+    const imgW = doomImg.naturalWidth;
+    const imgH = doomImg.naturalHeight;
+    const baseScale = Math.max(width / imgW, height / imgH);
+    const zoom = 1.05 + 0.02 * Math.sin(elapsed * 0.14);
+    const scale = baseScale * zoom;
+    const drawW = imgW * scale;
+    const drawH = imgH * scale;
+    const ox = (width - drawW) * 0.5;
+    const rawOy = (height - drawH) * 0.5 - Math.min(height * 0.035, scrollY * 0.02);
+    const oy = Math.min(0, Math.max(height - drawH, rawOy));
+
+    ctx.save();
+    ctx.globalAlpha = 0.48;
+    ctx.drawImage(doomImg, ox, oy, drawW, drawH);
+    ctx.restore();
+
+    handX = ox + drawW * DOOM_HAND_U;
+    handY = oy + drawH * DOOM_HAND_V;
+    s = Math.max(0.65, Math.min(1.6, drawH / 1050));
+  } else {
+    // Fallback emerald ambience while artwork loads
+    const fallback = ctx.createRadialGradient(handX, handY, 0, handX, handY, Math.max(width, height) * 0.55);
+    fallback.addColorStop(0, "rgba(34, 197, 94, 0.24)");
+    fallback.addColorStop(0.5, "rgba(16, 100, 56, 0.10)");
+    fallback.addColorStop(1, "rgba(2, 6, 4, 0)");
+    ctx.fillStyle = fallback;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Subtle reading scrim: gently darker down the card column, slightly open at the edges
+  const sideVig = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.46,
+    Math.min(width, height) * 0.12,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.72
+  );
+  sideVig.addColorStop(0, "rgba(2, 7, 4, 0.34)");
+  sideVig.addColorStop(0.58, "rgba(2, 7, 4, 0.22)");
+  sideVig.addColorStop(1, "rgba(1, 4, 2, 0.52)");
+  ctx.fillStyle = sideVig;
+  ctx.fillRect(0, 0, width, height);
+
+  // Light top & bottom edge gradients for crisp header separation and grounding
+  const topFade = ctx.createLinearGradient(0, 0, 0, height * 0.22);
+  topFade.addColorStop(0, "rgba(2, 6, 4, 0.52)");
+  topFade.addColorStop(1, "rgba(2, 6, 4, 0)");
+  ctx.fillStyle = topFade;
+  ctx.fillRect(0, 0, width, height * 0.22);
+
+  const botFade = ctx.createLinearGradient(0, height * 0.78, 0, height);
+  botFade.addColorStop(0, "rgba(2, 6, 4, 0)");
+  botFade.addColorStop(1, "rgba(2, 6, 4, 0.36)");
+  ctx.fillStyle = botFade;
+  ctx.fillRect(0, height * 0.78, width, height * 0.22);
+
+  const boostFactor = 1 + scrollBoost * 1.6;
+  const pulse = 0.92 + 0.1 * Math.sin(elapsed * 3.2) + 0.05 * Math.sin(elapsed * 7.1);
+
+  // Additive hand-magic layers anchored directly to Doctor Doom's glowing palm
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+
+  // 1. Soft flickering emerald aura blooming from the cupped hand
+  const auraR = 135 * s * pulse;
+  const aura = ctx.createRadialGradient(handX, handY - 8 * s, 0, handX, handY - 8 * s, auraR);
+  aura.addColorStop(0, "rgba(220, 252, 231, 0.34)");
+  aura.addColorStop(0.24, "rgba(74, 222, 128, 0.25)");
+  aura.addColorStop(0.55, "rgba(22, 163, 74, 0.11)");
+  aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(handX, handY - 8 * s, auraR, 0, Math.PI * 2);
+  ctx.fill();
+
+  const coreR = 42 * s * (0.9 + 0.14 * Math.sin(elapsed * 6.3));
+  const core = ctx.createRadialGradient(handX, handY - 4 * s, 0, handX, handY - 4 * s, coreR);
+  core.addColorStop(0, "rgba(240, 253, 244, 0.48)");
+  core.addColorStop(0.45, "rgba(134, 239, 172, 0.24)");
+  core.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(handX, handY - 4 * s, coreR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Subtle tilted arcane rune arcs hovering just above the palm
+  ctx.save();
+  ctx.translate(handX - 2 * s, handY - 12 * s);
+  ctx.rotate(-0.18);
+  ctx.scale(1, 0.38);
+  ctx.rotate(elapsed * 0.65);
+  ctx.strokeStyle = "rgba(74, 222, 128, 0.26)";
+  ctx.lineWidth = 1.6 * s;
+  for (let a = 0; a < 3; a++) {
+    const start = a * ((Math.PI * 2) / 3);
+    ctx.beginPath();
+    ctx.arc(0, 0, 56 * s, start, start + 1.15);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Curling emerald flame wisps rising from the palm toward his chest
+  for (const w of doomWisps) {
+    w.age += dt * (0.95 + scrollBoost * 0.45);
+    if (w.age >= w.maxLife) resetDoomWisp(w, false);
+
+    const t = w.age / w.maxLife;
+    const fade = Math.sin(t * Math.PI);
+    const wx =
+      handX +
+      (w.ox + w.vx * w.age + Math.sin(elapsed * 2.1 + w.phase + t * 2.4) * w.swayAmp) * s;
+    const wy = handY - (w.oy * 0.4 + w.vy * w.age) * s;
+    const wr = (w.rStart + (w.rEnd - w.rStart) * t) * s;
+    const alpha = w.alpha * fade;
+
+    const wg = ctx.createRadialGradient(wx, wy, 0, wx, wy, wr);
+    wg.addColorStop(0, `rgba(134, 239, 172, ${(alpha * 0.8).toFixed(3)})`);
+    wg.addColorStop(0.42, `rgba(34, 197, 94, ${(alpha * 0.55).toFixed(3)})`);
+    wg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Rising arcane particles & sparks streaming out of Doom's hand
+  for (const p of doomHandParticles) {
+    p.age += dt * (0.92 + scrollBoost * 0.65);
+    if (p.age >= p.maxLife) resetDoomHandParticle(p, false);
+
+    const t = p.age / p.maxLife;
+    const fade = t < 0.12 ? t / 0.12 : Math.pow(1 - (t - 0.12) / 0.88, 1.15);
+    const drift = p.vx * p.age + p.spiralBias * t * t * 75;
+    const sway = Math.sin(elapsed * p.swayFreq + p.phase + t * 3.0) * p.swayAmp * t;
+    const px = handX + (p.ox + drift + sway) * s;
+    const py = handY + (p.oy - p.vy * p.age) * s;
+
+    let color;
+    if (t < 0.2) color = "220, 252, 231"; // hot white-mint near palm
+    else if (p.goldTint && t > 0.55) color = "234, 179, 8"; // rare Latverian gold spark
+    else if (t < 0.62) color = "74, 222, 128"; // bright emerald flame
+    else color = "22, 163, 74"; // trailing deep emerald
+
+    const flicker = 0.72 + 0.28 * Math.sin(elapsed * 8.5 + p.phase);
+    const alpha = Math.max(0, Math.min(1, fade * flicker));
+    const pr = p.r * s * (1.05 - t * 0.35);
+    const haloR = pr * 3.8;
+
+    const pg = ctx.createRadialGradient(px, py, 0, px, py, haloR);
+    pg.addColorStop(0, `rgba(${color}, ${(alpha * 0.95).toFixed(3)})`);
+    pg.addColorStop(0.32, `rgba(${color}, ${(alpha * 0.42).toFixed(3)})`);
+    pg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(px, py, haloR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // 5. Sparse ambient drifting motes across the rest of the backdrop
+  for (const e of doomEmbers) {
+    e.y -= e.vy * dt * boostFactor;
+    e.x += e.vx * dt;
+    if (e.y < -16) {
+      e.y = height + 16;
+      e.x = rand(0, width);
+    }
+    if (e.x < -16) e.x = width + 16;
+    else if (e.x > width + 16) e.x = -16;
+
+    const dx = e.x + Math.sin(elapsed * 1.1 + e.phase) * e.swayAmp;
+    const flicker = 0.35 + 0.45 * Math.sin(elapsed * 2.8 + e.phase);
+    const glowR = e.r * 3.0;
+    const eg = ctx.createRadialGradient(dx, e.y, 0, dx, e.y, glowR);
+    eg.addColorStop(0, `rgba(${e.color}, ${(flicker * 0.72).toFixed(3)})`);
+    eg.addColorStop(0.45, `rgba(${e.color}, ${(flicker * 0.2).toFixed(3)})`);
+    eg.addColorStop(1, `rgba(${e.color}, 0)`);
+    ctx.fillStyle = eg;
+    ctx.beginPath();
+    ctx.arc(dx, e.y, glowR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function buildThorPolyline(pts, ox, oy, drawW, drawH, jitterPx, tickSeed, s) {
+  const out = [];
+  const subSteps = 2;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = ox + pts[i][0] * drawW;
+    const ay = oy + pts[i][1] * drawH;
+    const bx = ox + pts[i + 1][0] * drawW;
+    const by = oy + pts[i + 1][1] * drawH;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const segLen = Math.hypot(dx, dy) || 1;
+    const nx = -dy / segLen;
+    const ny = dx / segLen;
+
+    if (i === 0) out.push([ax, ay]);
+    for (let k = 1; k < subSteps; k++) {
+      const f = k / subSteps;
+      const offset = (thorHash(tickSeed + i * 7.13 + k * 3.71) - 0.5) * 2 * jitterPx * s;
+      out.push([ax + dx * f + nx * offset, ay + dy * f + ny * offset]);
+    }
+    const endJitter =
+      i === pts.length - 2
+        ? 0
+        : (thorHash(tickSeed + i * 11.41 + 1.9) - 0.5) * jitterPx * 0.65 * s;
+    out.push([bx + nx * endJitter, by + ny * endJitter]);
+  }
+  return out;
+}
+
+function strokePolyline(poly) {
+  if (poly.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(poly[0][0], poly[0][1]);
+  for (let i = 1; i < poly.length; i++) {
+    ctx.lineTo(poly[i][0], poly[i][1]);
+  }
+  ctx.stroke();
+}
+
+function drawThor(dt) {
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#02060c";
+  ctx.fillRect(0, 0, width, height);
+
+  // Update bolt surges & periodic thunderstrikes
+  const stormBoost = 1 + scrollBoost * 0.9;
+  let peakSurge = 0;
+  for (const st of thorBoltStates) {
+    st.pulsePos = (st.pulsePos + dt * st.pulseSpeed * stormBoost) % 1;
+    st.surge = Math.max(0, st.surge - dt * (st.bolt.primary ? 2.4 : 3.2));
+    st.nextStrike -= dt * (1 + scrollBoost * 0.55);
+    if (st.nextStrike <= 0) {
+      st.surge = st.bolt.primary ? rand(0.75, 1.0) : rand(0.48, 0.85);
+      st.nextStrike = st.bolt.primary ? rand(2.2, 4.9) : rand(1.7, 4.4);
+      st.seed += rand(1.5, 9.5);
+      if (st.bolt.primary && st.surge > 0.82) {
+        thorAmbientFlash = Math.max(thorAmbientFlash, st.surge * 0.22);
+      }
+    }
+    if (st.surge > peakSurge) peakSurge = st.surge;
+  }
+
+  thorStormCooldown -= dt;
+  if (thorStormCooldown <= 0) {
+    // Synchronized sky strike across left or right side for God of Thunder drama
+    const strikeLeft = Math.random() < 0.62;
+    for (const st of thorBoltStates) {
+      if (
+        (strikeLeft && (st.bolt.name === "leftSky" || st.bolt.name === "leftForkAxe")) ||
+        (!strikeLeft && (st.bolt.name === "rightSky" || st.bolt.name === "midRightSky"))
+      ) {
+        st.surge = 1.0;
+        st.seed += 5.3;
+      }
+    }
+    thorAmbientFlash = 0.24;
+    thorStormCooldown = rand(4.6, 8.2);
+  }
+  thorAmbientFlash = Math.max(0, thorAmbientFlash - dt * 1.45);
+
+  // Exact object-fit: cover geometry matching doom theme so all lightning streaks stay locked
+  let ox = 0;
+  let oy = 0;
+  let drawW = width;
+  let drawH = height;
+  let s = Math.max(0.65, Math.min(1.6, height / 900));
+
+  if (thorImgLoaded && thorImg && thorImg.naturalWidth > 0) {
+    const imgW = thorImg.naturalWidth;
+    const imgH = thorImg.naturalHeight;
+    const baseScale = Math.max(width / imgW, height / imgH);
+    const zoom = 1.045 + 0.016 * Math.sin(elapsed * 0.13);
+    const scale = baseScale * zoom;
+    drawW = imgW * scale;
+    drawH = imgH * scale;
+    ox = (width - drawW) * 0.5;
+    const rawOy = (height - drawH) * 0.5 - Math.min(height * 0.03, scrollY * 0.02);
+    oy = Math.min(0, Math.max(height - drawH, rawOy));
+    s = Math.max(0.65, Math.min(1.6, drawH / 1040));
+
+    // Base artwork layer
+    ctx.save();
+    ctx.globalAlpha = 0.44;
+    ctx.drawImage(thorImg, ox, oy, drawW, drawH);
+
+    // Subtle additive enhancement pass during strikes so painted lightning & clouds light up
+    const flashBoost = Math.min(0.24, thorAmbientFlash * 0.8 + peakSurge * 0.11);
+    if (flashBoost > 0.01) {
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = flashBoost;
+      ctx.drawImage(thorImg, ox, oy, drawW, drawH);
+    }
+    ctx.restore();
+  } else {
+    const fallback = ctx.createRadialGradient(width * 0.5, height * 0.3, 0, width * 0.5, height * 0.3, Math.max(width, height) * 0.6);
+    fallback.addColorStop(0, "rgba(56, 189, 248, 0.25)");
+    fallback.addColorStop(1, "rgba(2, 6, 12, 0)");
+    ctx.fillStyle = fallback;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Balanced reading scrim: protects card readability while keeping outer storm bolts crisp
+  const vig = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.48,
+    Math.min(width, height) * 0.1,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.74
+  );
+  vig.addColorStop(0, "rgba(2, 7, 15, 0.34)");
+  vig.addColorStop(0.55, "rgba(2, 7, 15, 0.18)");
+  vig.addColorStop(1, "rgba(1, 4, 10, 0.5)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, width, height);
+
+  const topFade = ctx.createLinearGradient(0, 0, 0, height * 0.2);
+  topFade.addColorStop(0, "rgba(2, 6, 12, 0.54)");
+  topFade.addColorStop(1, "rgba(2, 6, 12, 0)");
+  ctx.fillStyle = topFade;
+  ctx.fillRect(0, 0, width, height * 0.2);
+
+  const botFade = ctx.createLinearGradient(0, height * 0.8, 0, height);
+  botFade.addColorStop(0, "rgba(2, 6, 12, 0)");
+  botFade.addColorStop(1, "rgba(2, 6, 12, 0.38)");
+  ctx.fillStyle = botFade;
+  ctx.fillRect(0, height * 0.8, width, height * 0.2);
+
+  // Electric storm-bolt & plasma glow passes (additive, zero CSS blur)
+  const animTick = Math.floor(elapsed * 20);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  for (const st of thorBoltStates) {
+    const b = st.bolt;
+    const simmer = 0.26 + 0.14 * Math.sin(elapsed * 6.5 + st.seed);
+    const active = Math.min(1, simmer + st.surge * 0.95);
+    const flicker =
+      st.surge > 0.12
+        ? 0.55 + 0.45 * thorHash(animTick * 1.3 + st.seed)
+        : 0.72 + 0.28 * Math.sin(elapsed * 11 + st.seed);
+    const power = active * flicker;
+
+    const poly = buildThorPolyline(
+      b.pts,
+      ox,
+      oy,
+      drawW,
+      drawH,
+      b.jitter * (0.35 + st.surge * 0.85),
+      st.seed + animTick * 0.91,
+      s
+    );
+
+    // Wide electric blue halo over the painted lightning path
+    ctx.strokeStyle = `rgba(14, 165, 233, ${(power * 0.24).toFixed(3)})`;
+    ctx.lineWidth = (b.primary ? 13 : 8.5) * s * (0.85 + st.surge * 0.55);
+    strokePolyline(poly);
+
+    // Mid cyan plasma arc
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(power * 0.48).toFixed(3)})`;
+    ctx.lineWidth = (b.primary ? 4.4 : 2.9) * s;
+    strokePolyline(poly);
+
+    // Crisp hot white-ice core during active crackles
+    if (power > 0.22) {
+      ctx.strokeStyle = `rgba(240, 249, 255, ${(Math.min(0.95, power * 0.82)).toFixed(3)})`;
+      ctx.lineWidth = (b.primary ? 1.75 : 1.15) * s;
+      strokePolyline(poly);
+    }
+
+    // Traveling surge pulse racing down the painted bolt
+    if (poly.length > 1) {
+      const fIdx = st.pulsePos * (poly.length - 1);
+      const i0 = Math.floor(fIdx);
+      const i1 = Math.min(poly.length - 1, i0 + 1);
+      const frac = fIdx - i0;
+      const px = poly[i0][0] + (poly[i1][0] - poly[i0][0]) * frac;
+      const py = poly[i0][1] + (poly[i1][1] - poly[i0][1]) * frac;
+      const pr = (b.primary ? 46 : 30) * s;
+      const pg = ctx.createRadialGradient(px, py, 0, px, py, pr);
+      pg.addColorStop(0, "rgba(224, 242, 254, 0.55)");
+      pg.addColorStop(0.35, "rgba(56, 189, 248, 0.28)");
+      pg.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Occasional micro-fork branching off surging primary bolts
+    if (st.surge > 0.42 && poly.length > 3) {
+      const branchIdx = Math.floor(
+        1 + thorHash(st.seed + animTick * 0.37) * (poly.length - 2)
+      );
+      const start = poly[branchIdx];
+      const side = thorHash(st.seed + branchIdx + animTick * 0.13) < 0.5 ? -1 : 1;
+      const forkPts = [[start[0], start[1]]];
+      let fx = start[0];
+      let fy = start[1];
+      for (let k = 1; k <= 3; k++) {
+        fx += side * (16 + thorHash(st.seed + k * 5.7 + animTick) * 26) * s;
+        fy += (14 + thorHash(st.seed + k * 9.3 + animTick) * 28) * s;
+        forkPts.push([fx, fy]);
+      }
+      ctx.strokeStyle = `rgba(125, 211, 252, ${(st.surge * 0.46).toFixed(3)})`;
+      ctx.lineWidth = 2.6 * s;
+      strokePolyline(forkPts);
+      ctx.strokeStyle = `rgba(240, 249, 255, ${(st.surge * 0.65).toFixed(3)})`;
+      ctx.lineWidth = 0.95 * s;
+      strokePolyline(forkPts);
+    }
+  }
+
+  // Thor's glowing electric eyes synced to storm surges
+  const eyePulse = 0.55 + 0.22 * Math.sin(elapsed * 4.4) + peakSurge * 0.38;
+  for (const eye of [THOR_EYE_L, THOR_EYE_R]) {
+    const ex = ox + eye.u * drawW;
+    const ey = oy + eye.v * drawH;
+    const er = 26 * s * (0.9 + peakSurge * 0.28);
+    const eg = ctx.createRadialGradient(ex, ey, 0, ex, ey, er);
+    eg.addColorStop(0, `rgba(240, 249, 255, ${(Math.min(0.95, eyePulse * 0.72)).toFixed(3)})`);
+    eg.addColorStop(0.32, `rgba(56, 189, 248, ${(Math.min(0.7, eyePulse * 0.42)).toFixed(3)})`);
+    eg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = eg;
+    ctx.beginPath();
+    ctx.arc(ex, ey, er, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Stormbreaker axe edge arc flare
+  const ax = ox + THOR_AXE.u * drawW;
+  const ay = oy + THOR_AXE.v * drawH;
+  const axePulse = 0.6 + 0.22 * Math.sin(elapsed * 7.2) + peakSurge * 0.3;
+  const axeR = 54 * s * (0.92 + peakSurge * 0.25);
+  const ag = ctx.createRadialGradient(ax, ay, 0, ax, ay, axeR);
+  ag.addColorStop(0, `rgba(224, 242, 254, ${(Math.min(0.9, axePulse * 0.58)).toFixed(3)})`);
+  ag.addColorStop(0.35, `rgba(56, 189, 248, ${(Math.min(0.65, axePulse * 0.3)).toFixed(3)})`);
+  ag.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = ag;
+  ctx.beginPath();
+  ctx.arc(ax, ay, axeR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Electric sparks popping off the lightning arms & Stormbreaker
+  for (const sp of thorSparks) {
+    sp.age += dt * (1 + scrollBoost * 0.5);
+    if (sp.age >= sp.maxLife) resetThorSpark(sp, false);
+
+    const t = sp.age / sp.maxLife;
+    const alpha = Math.pow(1 - t, 1.35) * (0.55 + peakSurge * 0.45);
+    const sx = ox + sp.u * drawW + sp.vx * sp.age * s;
+    const sy = oy + sp.v * drawH + sp.vy * sp.age * s;
+    const sr = sp.r * s * (1.1 - t * 0.5);
+    const color = sp.white ? "240, 249, 255" : "56, 189, 248";
+
+    const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 3.6);
+    sg.addColorStop(0, `rgba(${color}, ${Math.min(1, alpha).toFixed(3)})`);
+    sg.addColorStop(0.4, `rgba(56, 189, 248, ${(alpha * 0.4).toFixed(3)})`);
+    sg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr * 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Ultra-subtle slanted driving rain matching the storm angle in the painting
+  const rainSpeedBoost = 1 + scrollBoost * 0.65;
+  ctx.lineWidth = 0.85;
+  for (const r of thorRain) {
+    r.y += r.speed * dt * rainSpeedBoost;
+    r.x += r.speed * 0.24 * dt * rainSpeedBoost;
+    if (r.y - r.len > height || r.x > width + 80) {
+      r.x = rand(-0.2 * width, width * 1.05);
+      r.y = rand(-r.len - 40, -10);
+    }
+    const alpha = r.alpha + thorAmbientFlash * 0.08;
+    ctx.strokeStyle = `rgba(186, 230, 253, ${Math.min(0.24, alpha).toFixed(3)})`;
+    ctx.lineWidth = r.w;
+    ctx.beginPath();
+    ctx.moveTo(r.x, r.y);
+    ctx.lineTo(r.x - r.len * 0.24, r.y - r.len);
+    ctx.stroke();
+  }
+}
+
 function drawFrame(dt) {
   if (!ctx || !activeTheme) return;
   if (activeTheme === "aurora") drawAurora(dt);
   else if (activeTheme === "daybreak") drawDaybreak(dt);
   else if (activeTheme === "tokenflow") drawTokenflow(dt);
+  else if (activeTheme === "doom") drawDoom(dt);
+  else if (activeTheme === "thor") drawThor(dt);
   else if (activeTheme === "matrix") drawMatrix(dt);
   else if (activeTheme === "synthwave") drawSynthwave(dt);
   else if (activeTheme === "deep-sea") drawDeepSea(dt);

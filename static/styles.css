@@ -228,6 +228,42 @@
   --link-color: #fb923c;
 }
 
+[data-theme="doom"] {
+  --bg-page: #020604;
+  --bg-pattern: none;
+  --bg-header: rgba(4, 10, 7, 0.78);
+  --bg-surface: rgba(5, 13, 8, 0.75);
+  --bg-surface-hover: rgba(10, 24, 16, 0.87);
+  --bg-inset: rgba(3, 9, 6, 0.82);
+  --border-hairline: rgba(45, 190, 110, 0.28);
+  --text-primary: #eef7f1;
+  --text-secondary: #c5dbcd;
+  --text-muted: #86aa94;
+  --accent: #1ec96f;
+  --accent-soft: rgba(30, 201, 111, 0.14);
+  --accent-border: rgba(30, 201, 111, 0.44);
+  --code-bg: rgba(4, 12, 8, 0.92);
+  --link-color: #eab308;
+}
+
+[data-theme="thor"] {
+  --bg-page: #02060c;
+  --bg-pattern: none;
+  --bg-header: rgba(4, 10, 19, 0.78);
+  --bg-surface: rgba(6, 14, 26, 0.74);
+  --bg-surface-hover: rgba(11, 24, 44, 0.86);
+  --bg-inset: rgba(3, 9, 18, 0.82);
+  --border-hairline: rgba(56, 189, 248, 0.28);
+  --text-primary: #f0f9ff;
+  --text-secondary: #bae6fd;
+  --text-muted: #7eb2d0;
+  --accent: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-border: rgba(56, 189, 248, 0.45);
+  --code-bg: rgba(3, 10, 20, 0.92);
+  --link-color: #fb7185;
+}
+
 [data-theme="matrix"] {
   --bg-page: #020804;
   --bg-pattern: none;
@@ -346,6 +382,8 @@
 [data-theme="dracula"] .theme-accent-pill,
 [data-theme="aurora"] .theme-accent-pill,
 [data-theme="tokenflow"] .theme-accent-pill,
+[data-theme="doom"] .theme-accent-pill,
+[data-theme="thor"] .theme-accent-pill,
 [data-theme="matrix"] .theme-accent-pill,
 [data-theme="deep-sea"] .theme-accent-pill {
   color: #0b0d10;
@@ -393,6 +431,28 @@
 
 [data-theme="tokenflow"] .theme-surface-interactive:hover {
   background-color: rgba(25, 20, 42, 0.9);
+}
+
+[data-theme="doom"] .theme-surface,
+[data-theme="doom"] .theme-surface-interactive {
+  background-color: rgba(5, 13, 8, 0.74);
+  border-color: rgba(45, 190, 110, 0.28);
+}
+
+[data-theme="doom"] .theme-surface-interactive:hover {
+  background-color: rgba(10, 24, 16, 0.87);
+  border-color: rgba(30, 201, 111, 0.44);
+}
+
+[data-theme="thor"] .theme-surface,
+[data-theme="thor"] .theme-surface-interactive {
+  background-color: rgba(6, 14, 26, 0.74);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+[data-theme="thor"] .theme-surface-interactive:hover {
+  background-color: rgba(11, 24, 44, 0.86);
+  border-color: rgba(56, 189, 248, 0.48);
 }
 
 [data-theme="matrix"] .theme-surface,

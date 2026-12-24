@@ -1,12 +1,12 @@
-import { applyTheme } from "./theme.js";
-import { showToast } from "./toast.js";
+import { applyTheme } from "./theme.js?v=20";
+import { showToast } from "./toast.js?v=20";
 import {
   escapeHtml,
   formatInlineMarkdown,
   renderBulletSummary,
   sanitizeHnHtml,
   timeAgo,
-} from "./utils.js";
+} from "./utils.js?v=20";
 
 const CATEGORIES = [
   "AI & LLMs",

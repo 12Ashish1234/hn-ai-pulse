@@ -1,4 +1,4 @@
-import { setMotionTheme } from "./motion.js";
+import { setMotionTheme } from "./motion.js?v=20";
 
 const LIGHT_THEMES = new Set(["light", "solarized-light", "daybreak"]);
 
