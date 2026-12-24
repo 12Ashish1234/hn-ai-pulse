@@ -196,12 +196,7 @@ async def test_daily_briefing_returns_top_10_with_links():
     ]
 
     mock_json = json.dumps(
-        {
-            "items": [
-                {"index": i, "takeaway": f"Key technical insight for paper {i}."}
-                for i in range(1, 11)
-            ]
-        }
+        {"items": [{"index": i, "takeaway": f"Key technical insight for paper {i}."} for i in range(1, 11)]}
     )
     with patch("app.ollama_client.generate_with_ollama", new=AsyncMock(return_value=mock_json)):
         result = await summarize_daily_briefing(stories, limit=10)
@@ -264,7 +259,9 @@ def test_bookmarks_read_state_history_and_security_headers(tmp_path: Path):
         assert client.get("/api/stories?category=Saved").json()["total"] == 0
 
         # Briefing history
-        test_cache.save_briefing_history("2026-12-11 17:00 UTC", "gemma4:e2b", {"summary": "test", "items": []})
+        test_cache.save_briefing_history(
+            "2026-12-11 17:00 UTC", "gemma4:e2b", {"summary": "test", "items": []}
+        )
         hist = client.get("/api/briefings/history").json()
         assert len(hist["history"]) == 1
         assert hist["history"][0]["model"] == "gemma4:e2b"
@@ -524,8 +521,16 @@ def test_agy_parsers_and_security_flags():
                         {
                             "name": "Gemini Models",
                             "buckets": [
-                                {"window": "weekly", "remaining_fraction": 0.9367, "reset_time": "2026-12-26T15:51:11Z"},
-                                {"window": "5h", "remaining_fraction": 0.8777, "reset_time": "2026-12-22T22:53:46Z"},
+                                {
+                                    "window": "weekly",
+                                    "remaining_fraction": 0.9367,
+                                    "reset_time": "2026-12-26T15:51:11Z",
+                                },
+                                {
+                                    "window": "5h",
+                                    "remaining_fraction": 0.8777,
+                                    "reset_time": "2026-12-22T22:53:46Z",
+                                },
                             ],
                         }
                     ]

@@ -58,10 +58,13 @@ async def fetch_top_and_best_stories(
 
         async def safe_fetch_item(item_id: int) -> dict[str, Any] | None:
             try:
-                data = await _fetch_json(
-                    client, f"{base_url}/item/{item_id}.json", semaphore=semaphore
-                )
-                if isinstance(data, dict) and data.get("type") in {"story", "job", "poll"} and not data.get("deleted") and not data.get("dead"):
+                data = await _fetch_json(client, f"{base_url}/item/{item_id}.json", semaphore=semaphore)
+                if (
+                    isinstance(data, dict)
+                    and data.get("type") in {"story", "job", "poll"}
+                    and not data.get("deleted")
+                    and not data.get("dead")
+                ):
                     return data
             except (httpx.HTTPError, ValueError):
                 return None
@@ -90,9 +93,7 @@ async def fetch_story_comments(
 
         async def fetch_comment_node(comment_id: int, depth: int) -> dict[str, Any] | None:
             try:
-                node = await _fetch_json(
-                    client, f"{base_url}/item/{comment_id}.json", semaphore=semaphore
-                )
+                node = await _fetch_json(client, f"{base_url}/item/{comment_id}.json", semaphore=semaphore)
             except (httpx.HTTPError, ValueError):
                 return None
 

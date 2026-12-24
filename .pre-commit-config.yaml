@@ -1,0 +1,61 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: '^static/dist/'
+      - id: end-of-file-fixer
+        exclude: '^static/dist/'
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+        exclude: '^docs/screenshots/demo\.gif$'
+
+  - repo: local
+    hooks:
+      - id: block-local-db-and-raw-video
+        name: Block local SQLite DBs and raw .mov recordings
+        language: fail
+        entry: Remove local database files (*.db) or raw recordings (*.mov) before committing.
+        files: '(^hn_pulse\.db|\.db-(wal|shm)$|\.mov$)'
+
+      - id: ruff-check
+        name: Ruff check (includes S security rules)
+        language: system
+        entry: uv run ruff check
+        types: [python]
+
+      - id: ruff-format
+        name: Ruff format check
+        language: system
+        entry: uv run ruff format --check
+        types: [python]
+
+      - id: mypy
+        name: Mypy type-check
+        language: system
+        entry: uv run mypy app
+        pass_filenames: false
+        types: [python]
+
+      - id: js-syntax
+        name: JavaScript syntax check
+        language: system
+        entry: node --check
+        files: '^static/js/.*\.js$'
+
+      - id: static-cache-bust-versions
+        name: Verify ?v=N cache-busting versions match
+        language: system
+        entry: python3 scripts/check_static_versions.py
+        pass_filenames: false
+        files: '^static/(index\.html|js/(main|theme)\.js)$'
+
+      - id: shell-syntax
+        name: Shell script syntax check
+        language: system
+        entry: bash -n
+        files: '\.sh$'

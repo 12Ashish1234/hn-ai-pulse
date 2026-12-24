@@ -3,20 +3,96 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   backend-checks:
+    name: Backend (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: uv sync --frozen
-      - name: Lint with ruff
+      - name: Lint with ruff (includes S security rules)
         run: uv run ruff check app tests
+      - name: Check formatting with ruff
+        run: uv run ruff format --check app tests
       - name: Type-check with mypy
         run: uv run mypy app
-      - name: Run pytest
-        run: uv run pytest -v
+      - name: Run pytest with coverage
+        run: uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=55
+
+  frontend-checks:
+    name: Frontend (CSS, JS, cache-busting)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install Node dependencies
+        run: npm ci
+      - name: Verify Tailwind CSS build is up to date
+        run: |
+          npm run build:css
+          git diff --exit-code static/dist/tailwind.css
+      - name: Check JavaScript syntax
+        run: |
+          for file in static/js/*.js; do
+            node --check "$file"
+          done
+      - name: Verify ?v=N cache-busting versions match
+        run: python3 scripts/check_static_versions.py
+
+  shell-checks:
+    name: Shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Syntax-check shell scripts
+        run: bash -n run.sh scripts/login-item.sh
+      - name: Lint shell scripts with shellcheck
+        run: shellcheck run.sh scripts/login-item.sh
+
+  security-checks:
+    name: Dependency audits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Audit Python runtime dependencies (pip-audit)
+        run: |
+          uv export --frozen --no-dev --no-hashes --format requirements.txt --output-file /tmp/requirements-audit.txt
+          uvx pip-audit -r /tmp/requirements-audit.txt
+      - name: Audit Node dependencies (npm audit)
+        run: npm audit --audit-level=high

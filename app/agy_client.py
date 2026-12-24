@@ -267,9 +267,7 @@ async def generate_with_agy(
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout_b, stderr_b = await asyncio.wait_for(
-                proc.communicate(), timeout=timeout_seconds + 10
-            )
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds + 10)
         except TimeoutError:
             proc.kill()
             await proc.wait()
@@ -289,7 +287,9 @@ async def generate_with_agy(
 
     status = data.get("status")
     if status != "SUCCESS":
-        raise AgyError(f"Antigravity CLI returned status={status}: {data.get('error') or data.get('response', '')}")
+        raise AgyError(
+            f"Antigravity CLI returned status={status}: {data.get('error') or data.get('response', '')}"
+        )
 
     return str(data.get("response") or "").strip()
 
@@ -325,7 +325,8 @@ async def stream_with_agy(
         )
         yielded_any = False
         try:
-            assert proc.stdout is not None
+            if proc.stdout is None:
+                raise AgyError("Antigravity CLI stdout stream unavailable")
             async for raw_line in proc.stdout:
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if not line:
